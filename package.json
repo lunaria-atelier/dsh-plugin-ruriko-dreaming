@@ -1,17 +1,20 @@
 {
   "name": "dsh-plugin-ruriko-dreaming",
-  "version": "0.3.0",
-  "description": "瑠璃子的梦境 · 从角色卡和可选的 ReMe 当日经历生成合成对话，在本地待审。",
+  "version": "0.4.0",
+  "description": "Ruriko Dreaming · 夜间生成合成对话，在 DSH Web 梦境日记中查看和审核。",
   "private": true,
   "type": "module",
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./package.json": "./package.json",
-    "./cordis.patch.yml": "./cordis.patch.yml"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./client": "./client.js"
   },
   "files": [
     "index.js",
+    "client.js",
+    "web",
     "lib",
     "cordis.patch.yml",
     "test",
@@ -22,6 +25,15 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
     }
   },
   "engines": {

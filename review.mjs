@@ -2,7 +2,7 @@
 import { readFile, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defaultDir } from './lib/night.js'
-import { parseDialogue } from './lib/corpus.js'
+import { readNight } from './lib/journal.js'
 
 const root = defaultDir()
 const input = process.argv[2] || 'latest'
@@ -14,15 +14,14 @@ async function review() {
   if (!target.length) return console.log('没有这天的记录。参数可用 YYYY-MM-DD、list 或 latest。')
   for (const file of target) {
     const run = JSON.parse(await readFile(join(root, 'runs', file), 'utf8'))
+    const page = await readNight(root,file.slice(0,10))
     const source = run.personaSource ? run.personaSource + ' #' + String(run.personaHash).slice(0,12) : 'manual'
     const memory = run.reme ? 'ReMe ' + run.reme.date + ' ' + run.reme.mode + ' ' + run.reme.status : ''
-    console.log(clean([file.slice(0,10),source,run.status,'请求',run.attempted,'待审',run.saved,memory,run.results.map(r => r.status).join(' / ')].filter(Boolean).join(' ')))
+    console.log(clean([file.slice(0,10),source,run.status,'请求',run.attempted,'待审',page.pending,'已收录',page.approved,'已略过',page.rejected,memory,run.results.map(r => r.status).join(' / ')].filter(Boolean).join(' ')))
     if (input === 'list' || !run.saved) continue
-    const raw = await readFile(join(root,'pending', file + 'l'), 'utf8')
-    for (const line of raw.split('\n').filter(Boolean)) {
-      const row = JSON.parse(line)
-      console.log('\n' + clean(row.id) + ' ｜ ' + clean(row.scene.brief))
-      for (const msg of parseDialogue(JSON.stringify({messages:row.messages}))) {
+    for (const row of page.samples) {
+      console.log('\n' + clean(row.id) + ' [' + row.review + '] ｜ ' + clean(row.scene.brief))
+      for (const msg of row.messages) {
         console.log((msg.role === 'user' ? '用户　 ' : '瑠璃子 ') + clean(msg.content))
       }
     }

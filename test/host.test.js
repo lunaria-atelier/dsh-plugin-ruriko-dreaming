@@ -309,3 +309,51 @@ test('DSH Web + chara-v2 can read ReMe directly without a ReMe host plugin', {
   ...options,
   skip: options.skip || (!charaBundle && 'also set DREAM_TEST_CHARA_BUNDLE'),
 }, t => idleWeb(t, 'png', memoryFixture(true)))
+
+test('a plan enabled on the phone reaches the next scheduler check without restarting DSH', options, async t => {
+  const { patch, env, cwd, outputs, verify } = await fixture(t,'web')
+  const entries=JSON.parse(await readFile(patch,'utf8'))
+  const config=entries.find(e=>e.id==='ruriko-dreaming').config
+  config.enabled=false
+  await writeFile(join(env.DSH_HOME,'profiles','web','cordis.patch.yml'),JSON.stringify(entries))
+  const child=spawn('dsh',['web','--no-open','--host','127.0.0.1','--port','0'],
+    {cwd,env,stdio:['ignore','pipe','ignore']})
+  const closed=once(child,'close')
+  let log=''
+  child.stdout.setEncoding('utf8')
+  child.stdout.on('data',chunk=>{ log+=chunk })
+  try {
+    const deadline=Date.now()+60000
+    let login
+    while (!(login=log.match(/dsh web: (http:\/\/127\.0\.0\.1:\d+\/\?token=[\w-]+)/))) {
+      assert.ok(child.exitCode===null && Date.now()<deadline,'host did not become ready')
+      await sleep(100)
+    }
+    const origin=new URL(login[1]).origin
+    const response=await fetch(login[1],{redirect:'manual'})
+    const cookie=response.headers.getSetCookie()[0].split(';')[0]
+    async function api(method,data={}) {
+      const res=await fetch(origin+'/ruriko-dreaming/api/'+method,{
+        method:'POST',headers:{'x-ruriko-dreaming':'1','Content-Type':'application/json',cookie,origin},
+        body:JSON.stringify(data),signal:AbortSignal.timeout(8000),
+      })
+      assert.equal(res.status,200)
+      return res.json()
+    }
+    const {plan,version}=await api('plan')
+    assert.equal(plan.enabled,false)
+    assert.equal((await outputs()).length,0)
+    assert.equal((await api('save',{version,plan:{enabled:true}})).plan.enabled,true)
+    while (!(await outputs()).length) {
+      assert.ok(child.exitCode===null && Date.now()<deadline,'no output from the newly enabled plan')
+      await sleep(200)
+    }
+    await sleep(400)
+    await verify('')
+    assert.equal((await api('list')).nights[0].pending,1)
+  } finally {
+    child.kill('SIGTERM')
+    const force=setTimeout(()=>child.kill('SIGKILL'),5000)
+    try { await closed } finally { clearTimeout(force) }
+  }
+})

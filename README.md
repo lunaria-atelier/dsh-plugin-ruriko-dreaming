@@ -2,7 +2,31 @@
 
 让 DSH 在夜间生成几段虚构的多轮私聊，留作本地小模型的人格训练候选。可以沿用 [chara-v2](https://github.com/lunaria-atelier/dsh-plugin-chara-v2) 的角色卡，并从 [ReMe 0.4.2.3](https://github.com/agentscope-ai/ReMe/tree/v0.4.2.3) 当天的对话卡中寻找灵感。
 
-**新装默认关闭，读取 ReMe 也需要单独开启。** 生成时调用指定模型，可能产生费用。插件不启动训练、不发主动消息、不创建聊天会话、不向 ReMe 写回梦境。
+**新装后日记可用，定时生成和 ReMe 取材默认关闭。** 生成时调用指定模型，可能产生费用。插件不启动训练、不发主动消息、不创建聊天会话、不向 ReMe 写回梦境。
+
+## 用手机打开梦境日记
+
+Mac 上的 DSH Web 负责运行任务和存储语料。手机用原来能访问该实例的浏览器登录主账号即可。离开浏览器后，夜间计划继续在 Mac 上运行。
+
+1. 在 DSH Web 打开侧栏，点 **插件 → 右上角 ＋**。如果弹出添加方式，选择 **安装第三方插件**。将下一行地址填入输入框，点 **安装 → 立即启用**。
+
+   ```text
+   github:lunaria-atelier/dsh-plugin-ruriko-dreaming
+   ```
+
+2. 侧栏出现 **梦境日记** 后点进去。未显示时刷新页面。如果宿主提示需要重启，按原先的方式重启一次。已装 0.3.0 等旧版时，DSH 的第三方插件界面可能要求先卸载旧包。先保留 profile 配置，勿删数据目录，重新安装后核对原来的模型和时间。
+3. 点右上角的滑杆按钮或封面上的时间。选择 DSH 已配置的提供方，选择或输入模型 ID，选 **chara-v2 角色卡**。建议初次设为每晚 1 段。选择是否使用卡内示例和 ReMe，打开 **启用每晚做梦**，确认后保存。检查时区和时间，当前就在一小时启动窗口内时可能立即生成。
+4. 新计划通过 DSH 的 Settings 服务写入当前 profile，下一次检查时生效，通常在 30 秒内。暂停后已开始的批次仍会完成。打开日记、查看、收录和导出均不会生成对话。访问模型下拉列表时会向 DSH 查询可选模型。
+5. 手机点日期切换夜晚，点每段标题看虚构场景。用 **待审** 连续挑选，点 **收录** 或 **略过**。可以立即撤销，也可以随时进入相应分类改回待审。页面上方的刷新按钮会回到最新一晚。
+6. 右上角下载按钮可从已加载的日期中选最多 31 晚，一次导出已收录的 JSONL。每行只保留 `{"messages":[...]}`。下载时会重新核对审核状态，文件保存到手机，撤销收录不会修改已经下载的副本。想导出更早的记录，可先在日期列表底部加载更多。
+
+也可登录后在相同的 DSH 站点打开并收藏 `/ruriko-dreaming/`。只收藏路径，不附加登录令牌。插件沿用 DSH Web 的主账号认证和访问边界，不另开端口。反向代理需要把这个路径也转到同一个 DSH 实例。若登录失效，在同一浏览器重新打开 DSH 登录。请只让受信任的设备持有主账号会话。
+
+### 数据和权限
+
+- 审核记录单独保存在 `~/.ruriko-dreaming/reviews/`，只含原样本摘要值和决定。主机目录需支持本地硬链接。原始 JSONL 始终保留为 pending，导出请用日记的下载功能。并发修改同一条时会提示刷新。
+- Web 端按需请求合成对话和简化状态，未提供任意文件读取、令牌、角色卡正文、会话 ID 或自定义服务地址的编辑接口。使用同一个输出目录的多个 profile 共享日记与审核记录。需要分开时为各服务指定不同的 `RURIKO_DREAM_DIR`。
+- 手机端可选沿用同一 profile 的 ReMe 插件或直连运行 DSH 的机器上的 `127.0.0.1:2333`。自定义地址、会话范围、手工人格正文、角色卡作用域和首次开启摘要外发仍通过宿主配置设置。读取 ReMe 的模式与时区规则见下文。
 
 ## 这段梦从哪里来
 
@@ -12,7 +36,7 @@
 
 模型看到的是改写后的场景和人物材料。原始日记、身份标识、具体项目名都不会从日记复制到这条请求里。关键词识别可能漏掉隐喻、误判情绪或把不同事情混在一起，每段仍需人工审核。
 
-## 安装或升级
+## 命令行安装或升级（可选）
 
 使用 Node.js 24.9 或以上版本和运行 DSH 常驻服务的账号。下文以 `web` 为例，沿用实际服务的 `DSH_HOME` 与 profile。
 
@@ -24,12 +48,12 @@ dsh plugin --profile web add github:lunaria-atelier/dsh-plugin-ruriko-dreaming
 
 ```bash
 npm pack --ignore-scripts
-dsh plugin --profile web add "$PWD/dsh-plugin-ruriko-dreaming-0.3.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-plugin-ruriko-dreaming-0.4.0.tgz"
 ```
 
 **从 0.2.0 升级**时保留原有配置。在已有的 `ruriko-dreaming.config` 中加一行 `remeMode: themes` 即可启用取材。前提是同一 profile 已运行官方 ReMe 插件，或另行设置下文的 `remeEndpoint`。原来的本地待审样本和当夜运行记录可保留。仅升级安装包不会开启读取。
 
-## 第一次设置
+## 通过配置文件设置（可选）
 
 编辑 `${DSH_HOME:-$HOME/.dsh}/profiles/web/cordis.patch.yml`。文件只有注释和 `[]` 时，用下面的列表替换 `[]`。已有条目时请保留其他插件，只修改同名配置，不要重复插入。
 
@@ -60,8 +84,8 @@ dsh plugin --profile web add "$PWD/dsh-plugin-ruriko-dreaming-0.3.0.tgz"
 
 ### 连接
 
-- 已安装官方 `@agentscope-ai/reme-dsh-plugin` 时，留空 `remeEndpoint`。Dreaming 读取同一配置树下 `reme-memory` 条目的生效地址和令牌。令牌只发给该地址，禁止请求重定向。条目尚未就绪时会在启动窗口内等待。
-- 若独立运行 ReMe，可填写 `remeEndpoint: "http://127.0.0.1:2333"`。填服务根地址，不加任务名。显式地址不借用另一个服务的令牌，适合本机无鉴权服务。远程访问应使用受信任的加密连接。不要把令牌放在 URL 中。
+- 已安装官方 `@agentscope-ai/reme-dsh-plugin` 时，留空 `remeEndpoint`，保持 `remeLocal: false`。Dreaming 读取同一配置树下 `reme-memory` 条目的生效地址和令牌。令牌只发给该地址，禁止请求重定向。条目尚未就绪时会在启动窗口内等待。
+- 若独立运行 ReMe，可开启 `remeLocal: true` 直连本机 2333 端口。若已有显式地址则优先用显式地址，例如 `remeEndpoint: "http://127.0.0.1:2333"`。填服务根地址，不加任务名。显式地址不借用另一个服务的令牌，适合本机无鉴权服务。远程访问应使用受信任的加密连接。不要把令牌放在 URL 中。
 - 自定义 ReMe 配置需保留 [官方 daily_list 任务](https://github.com/agentscope-ai/ReMe/blob/v0.4.2.3/reme/config/default.yaml) 并允许读取目标日记。使用独立的只读网关时只需放行这个任务。
 - [ReMe 0.5.0 的会话摘要](https://github.com/agentscope-ai/ReMe/blob/v0.5.0/docs/zh/context.md) 可能跨多个日期。本版没有将其最近更新时间视为经历日期，取材针对 0.4.2.3 的按日卡片接口。
 
@@ -102,7 +126,7 @@ dsh plugin --profile web add "$PWD/dsh-plugin-ruriko-dreaming-0.3.0.tgz"
 
 输入材料中本来就存在的细节仍会传给指定模型。云服务、网关和第三方 DSH 插件可能记录请求。卡片未加载、损坏、受限或被筛查拦截时，Dreaming 不会改用旧摘录。
 
-## 查看与审核
+## 离线查看（可选）
 
 用运行 DSH 的账号在终端执行以下命令。第一行设置只读脚本位置。可查看最近 14 个运行日、最近一晚或指定日期的对话。终端历史可能保留全文。
 
@@ -148,7 +172,7 @@ npm test
 npm pack --ignore-scripts
 ```
 
-单元测试使用虚构卡片和本机回环请求。可选的真实宿主测试需将 `dsh` 加入 PATH，并设置安装包的绝对路径。
+Web 宿主测试会用独立的临时 profile 检查主账号权限、跨站拒绝、保存计划、下次定时检查、审核和导出。单元测试使用虚构卡片和本机回环请求。可选的真实宿主测试需将 `dsh` 加入 PATH，并设置安装包的绝对路径。
 
 - `DREAM_TEST_BUNDLE` 指向本插件的 tgz。
 - `DREAM_TEST_CHARA_BUNDLE` 指向 chara-v2 的 tgz。可另设 `DREAM_TEST_CHARA_MODULE` 指向它的 dist/index.js。
