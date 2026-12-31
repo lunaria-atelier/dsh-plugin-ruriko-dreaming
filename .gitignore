@@ -1,0 +1,24 @@
+node_modules/
+*.tgz
+*.log
+*.tmp
+.DS_Store
+.env
+.env.*
+!.env.example
+coverage/
+# Local DSH configuration, card material and synthetic datasets
+cordis.local.yml
+*.local.yml
+*.local.json
+.ruriko-dreaming/
+.reme/
+.dsh/
+pending/
+runs/
+daily/
+digest/
+sessions/
+*.jsonl
+*.png
+cards/
