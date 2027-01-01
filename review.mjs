@@ -3,7 +3,7 @@ import { readdir } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { defaultDir } from './lib/night.js'
 import { checkDirectory, readNight, readPrivate } from './lib/journal.js'
-import { safeFailure, safeMemoryStatus, safeResult, safeStatus } from './lib/diagnostics.js'
+import { safeRole, validAttempts, safeFailure, safeMemoryStatus, safeResult, safeStatus } from './lib/diagnostics.js'
 
 const root = defaultDir()
 const runs = join(root,'runs')
@@ -17,12 +17,13 @@ async function show(file) {
   // older plugin. A broken JSONL or review sidecar must not hide this summary.
   const run = JSON.parse(await readPrivate(join(runs,file),64 * 1024))
   const status = safeStatus(run?.status)
-  if (run?.night !== night || status === 'unknown' || !count(run.attempted) || !count(run.saved)) {
+  if (run?.night !== night || status === 'unknown' || !validAttempts(run) || !count(run.saved)) {
     throw new Error('BAD_RUN')
   }
   const source = run.personaSource ?? 'manual'
   const hash = typeof run.personaHash === 'string' && /^[a-f0-9]{64}$/.test(run.personaHash) ? ' #' + run.personaHash.slice(0,12) : ''
   const details = [night,['manual','chara-v2'].includes(source) ? source + hash : 'unknown',status,'请求',run.attempted]
+  if ([2,3,4].includes(run.director?.rounds)) details.push('分角色',run.director.rounds+' 轮')
   const failure = (status === 'failed' || status === 'storage_error') && safeFailure(run.error)
   if (failure) details.push('阶段',failure.stage,'错误码',failure.code)
   const page = await readNight(root,night).catch(()=>null)
@@ -33,7 +34,10 @@ async function show(file) {
     details.push('已保存',run.saved,'样本或审核记录无法读取')
   }
   if (Array.isArray(run.results) && run.results.length)
-    details.push(run.results.slice(0,8).map(r=>safeResult(r?.status)).join(' / '))
+    details.push(run.results.slice(0,8).map(r=>{
+      const code=safeResult(r?.status), role=safeRole(r?.role)
+      return role && code!=='pending' ? role+' '+code : code
+    }).join(' / '))
   console.log(details.join(' '))
   if (input === 'list' || !page || !run.saved) return
   for (const row of page.samples) {

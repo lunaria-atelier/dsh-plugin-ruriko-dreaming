@@ -3,7 +3,7 @@ import test from 'node:test'
 import { memoryRoute } from '../lib/reme.js'
 import { planService } from '../lib/plan.js'
 
-function fixture() {
+function fixture(style) {
   const cfg={enabled:false,at:'02:30',nightly:2,timeZone:'Asia/Shanghai',model:'m',provider:'mock',
     personaSource:'manual',persona:'不应从设置接口返回的人格原文',charaExamples:false,remeMode:'off',
     remeDay:'auto',remeLocal:false,remeFallback:'skip',maxTokens:2048,remeSessionIds:['PRIVATE_SESSION']}
@@ -17,7 +17,7 @@ function fixture() {
       revision++
       Object.assign(cfg,patch)
     } })
-  return {cfg,...planService({current:()=>cfg,namespace:'test',llm,settings})}
+  return {cfg,...planService({style,current:()=>cfg,namespace:'test',llm,settings})}
 }
 
 test('only public plan fields and model IDs reach the client, unrelated configuration is preserved',async()=>{
@@ -98,4 +98,22 @@ test('preset only accepts an omitted or cleared session and preserves existing p
   assert.equal(after.plan.recallSessionId,'')
   assert.equal(after.plan.recallPreset,'discord-dm')
   assert.deepEqual(f.cfg.remeSessionIds,['PRIVATE_SESSION'])
+})
+
+test('multi-role planning is opt-in with explicit review and known routes',async()=>{
+  const f=fixture(async()=>null)
+  const {plan,version}=f.plan()
+  assert.equal(plan.directorEnabled,false)
+  assert.equal(plan.judgeEnabled,false)
+  assert.equal(plan.directorRounds,2)
+  for (const patch of [{directorRounds:5},{directorProvider:'unknown',directorModel:'model'},
+    {directorModel:'incomplete'},{judgeEnabled:true},{simulatorProvider:'sk-nope'},{personaDialogDir:'/private'}])
+    await assert.rejects(f.save({version,plan:{enabled:true,directorEnabled:true,...patch}}))
+  await assert.rejects(f.save({version,plan:{enabled:true,directorEnabled:true}}),{code:'NO_STYLE'})
+  const armed=fixture(async()=>({text:'PRIVATE_STYLE'}))
+  const updated=await armed.save({version:armed.plan().version,plan:{enabled:true,directorEnabled:true,directorRounds:3,
+    simulatorProvider:'mock',simulatorModel:'user',judgeEnabled:true,judgeProvider:'mock',judgeModel:'critic'}})
+  assert.doesNotMatch(JSON.stringify(updated),/PRIVATE/)
+  assert.equal(updated.plan.simulatorModel,'user')
+  assert.equal(updated.plan.judgeModel,'critic')
 })

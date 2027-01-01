@@ -55,7 +55,7 @@ test('recall only reads matching synthetic samples, excludes ReMe summary, missi
   assert.equal(await currentRecall({...cfg,persona:'已经换卡了'},io),null)
   const path=join(io.root,'pending',day+'.jsonl')
   const row=JSON.parse(await readFile(path,'utf8'))
-  assert.equal(row.version,'0.7.2')
+  assert.equal(row.version,'0.9.0')
   for (const inspiration of [{source:'reme',mode:'summary',date:day},undefined,{source:'unknown'}]) {
     await writeFile(path,JSON.stringify({...row,inspiration})+'\n')
     assert.equal(await currentRecall(cfg,io),null)
