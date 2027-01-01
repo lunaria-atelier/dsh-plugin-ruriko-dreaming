@@ -1,6 +1,7 @@
 import z from '@deepseek-ai/schemastery'
 import { installRecall } from './lib/tool.js'
 import { recallService } from './lib/recall.js'
+import { personaService } from './lib/persona.js'
 import { start } from './lib/night.js'
 import { installJournal } from './lib/web.js'
 
@@ -17,6 +18,8 @@ export const Config = z.object({
   expectedCardName: z.string().default('').description('选填。锁定卡内原始名称，避免换卡后混入其他角色。'),
   charaWorkspace: z.string().default('').description('若角色卡受工作区限制，填写其允许的目录供插件检查。'),
   persona: z.string().default('').description('仅手工模式使用，会明文保存在配置中并发给模型。'),
+  personaDialogDir: z.string().default('').description('小瑠角色卡专用。可选的 ReMe session/dialog 本机绝对路径，只读。'),
+  personaSessionIds: z.array(z.string()).default([]).description('只填已确认为本人的 ReMe 私聊文件名去掉 .jsonl，最多 32 个。留空时禁用本机读取。'),
   remeMode: z.union(['off','themes','summary']).default('off').volatile().description('themes 只用本地改编的主题。summary 会把选中会话的简短描述发给模型。'),
   remeDay: z.union(['auto','previous','same']).default('auto').volatile().description('自动模式按计划开始时间取材，午前读前一天，午后读当天。'),
   remeSessionIds: z.array(z.string()).default([]).description('限定 ReMe 卡片的 session_id。summary 必填。themes 留空时匹配 DSH 会话。'),
@@ -39,10 +42,12 @@ export async function apply(ctx, config) {
   const current = () => Object.fromEntries(Object.entries(config).map(([key, value]) =>
     [key, typeof value?.get === 'function' ? value.get() : value]))
   ctx.effect(() => start(ctx.llm, current, findEntry))
+  const speaker = personaService({current})
+  ctx.effect(speaker.start)
   const recall = recallService(current,findEntry)
   ctx.effect(recall.start)
   installRecall(ctx,{current,eligible:recall.eligible,currentDream:recall.currentDream})
   await recall.initialize()
   // Review remains available on the owner's Web profile even while scheduling is paused.
-  ctx.inject(['webServer', 'connection'], web => installJournal(web, current, findEntry, ctx.fiber.entry.options.id, recall))
+  ctx.inject(['webServer', 'connection'], web => installJournal(web, current, findEntry, ctx.fiber.entry.options.id, recall, speaker))
 }

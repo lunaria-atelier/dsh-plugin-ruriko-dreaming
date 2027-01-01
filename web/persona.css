@@ -1,0 +1,33 @@
+.pc {width:100%;overflow-wrap:anywhere}
+.pc-options {display:flex;gap:3px;padding:4px;background:var(--bubble);border-radius:16px}
+.pc-options button {flex:1;padding:0 6px;color:var(--soft);font-size:14px}
+.pc-options [aria-pressed=true] {background:var(--surface);color:var(--violet);font-weight:650;box-shadow:0 2px 5px #27264312}
+.pc-body,.pc-source {display:grid;grid-template-columns:minmax(0,1fr);gap:13px}
+.pc-body {margin-top:18px}
+.pc-body .hint,.pc-body .field,.pc-body .warning {margin:0}
+.pc-body .hint:empty,.pc-alert:empty,.pc-status:empty {display:none}
+.pc-status,.pc .pc-alert {margin:12px 0 0;font-size:13px;border-radius:12px;padding:9px 12px}
+.pc-status {color:var(--green);background:var(--mint)}
+.pc .pc-alert {background:var(--mist)}
+.pc-alert button {margin-top:8px}
+.pc-cover {background:linear-gradient(120deg,var(--lilac),var(--mist));padding:22px 18px;border-radius:18px}
+.pc-cover strong {display:block;font:650 19px/1.5 var(--serif);margin:0 0 9px;color:var(--ink)}
+.pc-cover p {font-size:14px;color:var(--soft)}
+.pc-line {display:flex;align-items:center;gap:8px}
+.pc-line>strong {flex:1;color:var(--violet);font-size:14px}
+.pc-traits {display:grid;gap:9px}
+.pc-trait {padding:12px 14px;border-radius:14px;background:var(--mist)}
+.pc-trait p,.pc-trait small {display:block;margin-top:4px}
+.pc-trait small {margin-top:8px;border-top:1px solid var(--edge);padding-top:7px}
+.pc-edit .field.check {flex:none;border:none;font-size:13px;color:var(--soft);gap:5px}
+.pc-edit textarea {display:block;resize:vertical;width:100%;font:inherit;font-size:16px;line-height:1.5;color:inherit;
+  border-radius:12px;border:1px solid var(--edge);background:var(--mist);padding:10px}
+.pc-edit:not(:has(.check)) .pc-line {margin:4px 0 8px}
+.pc-source .check {gap:10px;padding-block:8px;border:none;font-size:14px}
+.pc-source .check input {flex:none}
+.pc-weekly {border-top:1px solid var(--edge);padding-top:10px}
+.pc-history {border-bottom:1px solid var(--edge);padding-bottom:11px}
+.pc-history[open] summary {margin-bottom:10px}
+.pc-history button,.pc-clear {margin-top:12px}
+.pc-clear {color:var(--warn);font-size:14px}
+.pc .actions button {flex:auto}

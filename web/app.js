@@ -3,6 +3,7 @@
 const by = id => document.getElementById(id)
 const sheet = by('sheet'), panel = by('panel')
 const paths = {
+  persona:'M16 21H4v-2a6 6 0 0 1 12 0v2M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M19 3v6m-3-3h6',
   moon:'M11 3a9 9 0 1 0 10 10A7 7 0 0 1 11 3Z M18 2v6m-3-3h6',
   slider:'M3 7h4m5 0h9M3 17h9m5 0h4M7 7a2.5 2.5 0 1 1 5 0 2.5 2.5 0 1 1-5 0M12 17a2.5 2.5 0 1 1 5 0 2.5 2.5 0 1 1-5 0',
   export:'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
@@ -607,9 +608,10 @@ function openExport() {
     '从已加载的日记中选择日期。每行一段多轮对话，仅包含 messages。下载文件将保存到当前设备。'),
     chooseAll,rows,error,download):empty('还没有收录的对话','收录喜欢的梦境后，就可以导出 JSONL。'))
 }
-for(const [id,key] of Object.entries({logo:'moon',reload:'reload',export:'export',settings:'slider',close:'close'})) by(id).append(icon(key))
+for(const [id,key] of Object.entries({logo:'moon',persona:'persona',reload:'reload',export:'export',settings:'slider',close:'close'})) by(id).append(icon(key))
 by('settings').onclick=by('schedule').onclick=openPlan
 by('reload').onclick=()=>select(null,true)
+by('persona').onclick=()=>window.openDreamPersona({request,modal,toast})
 by('export').onclick=openExport
 by('choose').onclick=showDates
 by('close').onclick=()=>sheet.close()
