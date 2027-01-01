@@ -82,8 +82,8 @@ function modal(title,content) {
   if (!sheet.open) sheet.showModal()
   panel.scrollTop=0
 }
-function summary() {
-  const day=state.day,plan=state.view?.plan
+function summary(day=state.day) {
+  const plan=state.view?.plan
   by('choose').disabled=!state.nights.length
   by('dateLabel').textContent=day ? day.night.slice(0,4)+' 年　'+week(day.night) : '瑠璃子的梦境'
   by('choose').replaceChildren(day?short(day.night):'晚安',...(state.nights.length?[icon('down')]:[]))
@@ -112,7 +112,7 @@ function dates() {
   for(const d of state.nights) {
     const el=button('date-row',()=>select(d.night),
       make('span','',short(d.night),make('small','',d.night.slice(0,4)+' · '+week(d.night))),
-      make('span','score',d.pending?d.pending+' 待审':d.saved?d.approved+' 收录':statusLine(d)))
+      make('span','score',d.error?statusLine(d):d.pending?d.pending+' 待审':d.saved?d.approved+' 收录':statusLine(d)))
     if (d.night===state.day?.night) el.setAttribute('aria-current','date')
     group.append(el)
   }
@@ -130,8 +130,15 @@ function dates() {
   },'查看更早的日记'))
   return group
 }
-function statusLine({status}) {
-  return ({running:'生成中',skipped:'已跳过',storage_error:'数据异常',cancelled:'已中止',empty:'未通过筛选',partial:'部分完成'})[status]||'暂无记录'
+const stageNames={archive:'检查语料',reme:'ReMe 取材',card:'读取角色卡',scene:'准备场景',
+  generate:'调用模型',validate:'校验对话',save:'保存语料',checkpoint:'记录进度',finalize:'保存结果',run:'夜间任务'}
+function statusLine({status,error}) {
+  if (status==='storage_error' && error) return '存储失败'
+  return ({failed:'运行失败',running:'生成中',skipped:'已跳过',storage_error:'数据异常',cancelled:'已中止',empty:'未通过筛选',partial:'部分完成'})[status]||'暂无记录'
+}
+function showStatus(note,d) {
+  if (d.status!=='complete') note.append(make('span','',statusLine(d)+' · 请求 '+d.attempted+' 次，保留 '+d.saved+' 段'))
+  if (d.error) note.append(make('span','',(stageNames[d.error.stage]||'夜间任务')+' · '+d.error.code))
 }
 function counts() {
   const d=state.day
@@ -190,7 +197,7 @@ function render() {
       button('primary',openPlan,icon('slider'),'设置夜间计划')))
     return
   }
-  if(d.status!=='complete') note.append(make('span','',statusLine(d)+' · 请求 '+d.attempted+' 次，保留 '+d.saved+' 段'))
+  showStatus(note,d)
   if (d.issues?.length) note.append(make('span','',d.issues.join(' · ')))
   if(d.reme && d.reme.status!=='ready') note.append(make('span','',d.reme.status==='no_match'?'未匹配到合适的日记':'ReMe 取材失败 · '+d.reme.status))
   for (const [k,title] of Object.entries(labels)) {
@@ -240,11 +247,13 @@ async function select(night,refresh=false) {
     window.scrollTo(0,0)
   } catch(e) {
     state.day=null
-    summary()
+    const saved=e.message==='ARCHIVE_ERROR' && state.nights.find(item=>item.night===night)
+    summary(saved)
     by('notice').replaceChildren()
+    if (saved?.error) showStatus(by('notice'),saved)
     by('tabs').replaceChildren()
     by('feed').setAttribute('aria-busy','false')
-    by('feed').replaceChildren(empty('没能翻开这一页',explain(e),button('light',()=>select(null,true),icon('reload'),'重新读取')))
+    by('feed').replaceChildren(empty('没能翻开这一页',explain(e),button('light',()=>select(night,true),icon('reload'),'重新读取')))
   } finally { state.busy=false;by('reload').disabled=false }
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-ruriko-dreaming",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Ruriko Dreaming · 夜间生成合成对话，支持手机日记、语料审核和私聊中的按需梦境回忆。",
   "private": true,
   "type": "module",

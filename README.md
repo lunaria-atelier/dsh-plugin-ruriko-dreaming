@@ -2,7 +2,9 @@
 
 让 DSH 在夜间生成几段虚构的多轮私聊，留作本地小模型的人格训练候选。可以沿用 [chara-v2](https://github.com/lunaria-atelier/dsh-plugin-chara-v2) 的角色卡，并从 [ReMe 0.4.2.3](https://github.com/agentscope-ai/ReMe/tree/v0.4.2.3) 当天的对话卡中寻找灵感。
 
-**0.7.1 可以只绑定聊天预设。** 在 Discord 私信里用 `/new` 后，只要新会话仍使用同一预设，瑠璃子就能按需回忆昨晚的梦。旧版已填写的会话 ID 会保留。想切换到仅绑定预设，请看[手机设置](#用手机绑定私聊)。
+**0.7.2 可以在手机日记和离线脚本里查看夜间任务的失败阶段与错误码。** 具体含义见[运行与排错](#运行与排错)。
+
+私聊回忆可以只绑定聊天预设。 在 Discord 私信里用 `/new` 后，只要新会话仍使用同一预设，瑠璃子就能按需回忆昨晚的梦。旧版已填写的会话 ID 会保留。想切换到仅绑定预设，请看[手机设置](#用手机绑定私聊)。
 
 新装后可打开日记。每晚做梦、ReMe 取材、私聊回忆和日记内聊梦均默认关闭。生成和聊天可能产生模型费用。Dreaming 只读 ReMe，不启动训练。普通私聊仍可能被 ReMe 采集。
 
@@ -130,7 +132,7 @@ dsh plugin --profile web add github:lunaria-atelier/dsh-plugin-ruriko-dreaming
 
 ```bash
 npm pack --ignore-scripts
-dsh plugin --profile web add "$PWD/dsh-plugin-ruriko-dreaming-0.7.1.tgz"
+dsh plugin --profile web add "$PWD/dsh-plugin-ruriko-dreaming-0.7.2.tgz"
 ```
 
 **从 0.2.0 升级**时保留原有配置。在已有的 `ruriko-dreaming.config` 中加一行 `remeMode: themes` 即可启用取材。前提是同一 profile 已运行官方 ReMe 插件，或另行设置下文的 `remeEndpoint`。原来的本地待审样本和当夜运行记录可保留。仅升级安装包不会开启读取。
@@ -256,7 +258,11 @@ node "$review" 2027-01-01
 
 默认 02:30 开始，启动窗口一小时。运行时每 30 秒检查一次，启动时也检查。整个窗口离线则跳过，不唤醒电脑、不跨日补跑。同一输出目录每晚只领取一次批次。每晚默认最多 3 个模型请求，`nightly` 范围 1–8。每次生成一段，串行执行。每次 90 秒超时，`maxTokens` 默认 2048，范围 512–8192。插件不自动补量，最终计费以提供方为准。
 
-没有记录时先查看 DSH 日志中的 `[ruriko-dreaming]`。已生成记录时用 `node "$review" list` 看状态。
+排错时先打开手机日记中对应的日期，或用 `node "$review" list` 只看摘要。比如手机显示「检查语料 · BAD_JSON」，命令行会显示 `failed` 和 `阶段 archive 错误码 BAD_JSON`。这时先查近期的 JSONL 文件。若只有单条结果为 `BAD_JSON`，则是这次模型返回的对话无法解析。
+
+从 0.7.2 起，批次失败时的 `error.stage` 和 `error.code` 只保存预先列出的值。未知异常用 `UNEXPECTED_ERROR`，角色卡和 ReMe 的未知异常分别用 `CARD_ERROR` 和 `REME_ERROR`。诊断信息不包含异常原文、堆栈、文件路径、请求头或模型响应。旧记录仍可读，无法从旧的 `storage_error` 还原原因。
+
+没有当夜记录时，先查看 DSH 日志的 `[ruriko-dreaming]`。角色卡和 ReMe 连接配置在领取批次前检查，预检失败不会占用当晚名额。若连运行记录也无法写入，日记可能停在「生成中」。插件只尝试补写状态，保留原占位，不重试模型请求。请勿删除当夜占位文件。
 
 | 现象 | 排查方向 |
 | --- | --- |
@@ -272,7 +278,9 @@ node "$review" 2027-01-01
 | complete / partial / empty / skipped | 全部收录、部分收录、没有合格样本或按配置跳过 |
 | PERSONA_ECHO / MEMORY_ECHO / REPETITION / DUPLICATE | 照抄人物材料或摘要、复读、与本批及最近 30 个已有语料文件过于相似 |
 | TRUNCATED / INCOMPLETE / STREAM_ERROR / TIMEOUT | 检查输出预算、模型、额度和响应速度 |
-| storage_error | 检查目录权限、已有文件和近期语料格式。不要删除当夜占位记录 |
+| failed · archive | `EXISTING_DATA` 表示当晚已有同名文件，插件不会覆盖。检查最近 30 个语料文件，`BAD_ARCHIVE` 表示文件类型或大小不合要求，`BAD_JSON` 和 `BAD_SHAPE` 分别表示 JSON 语法和对话结构有误 |
+| failed · card / reme / scene / generate / validate | 依次对应角色卡、ReMe 取材、场景准备、模型调用和对话校验。结合错误码检查相应环节 |
+| storage_error · archive / save / checkpoint / finalize | 读取语料、保存语料、记录进度或保存最终状态时遇到文件系统错误。遇到 `ENOSPC` 检查磁盘空间，`EACCES` 检查运行账号权限，`ENOENT` 检查目录和文件是否仍在 |
 
 停用时设 `enabled: false` 后重启。卸载可用 `dsh plugin --profile web remove dsh-plugin-ruriko-dreaming`。本地语料和 profile 覆盖配置继续保留。
 
@@ -291,4 +299,4 @@ Web 宿主测试会用独立的临时 profile 检查主账号权限、跨站拒�
 - `DREAM_TEST_PROACTIVE_LIB` 指向解包后的 dsh-proactive 0.3.2 的 lib 目录，用于验证升级后撤销旧邀约。无需在 DSH 中安装它。
 - `DREAM_TEST_REME_DIST` 指向官方 ReMe 适配器 0.1.3 的 dist 目录，用于检查模拟对话的自动采集范围。
 
-0.7.1 在 Linux、Node.js 24.24.0 下使用 DSH 0.2.1-rc.2 和 0.2.2-rc.5 验证。Web 联调用模拟模型检查了绑定范围切换、同预设新会话、工具调用前后的请求内容和恢复单会话限制。未经实际云模型和 IM 平台验证。角色卡测试使用 chara-v2 0.1.0。DSH 0.2.2-rc.5 可组合官方 ReMe 插件 0.1.3。DSH 0.3.0-rc.5 和 0.4.0-rc.2 拒绝安装这版官方插件，可改用显式服务地址。测试使用模拟模型和合成笔记，不需要云端密钥。宿主安装可能访问软件包仓库。
+0.7.2 在 Linux、Node.js 24.24.0 下使用 DSH 0.2.1-rc.2 和 0.2.2-rc.5 验证。故障测试覆盖损坏的语料、同名文件、目录丢失、磁盘写满和网关异常。Web 联调用模拟模型检查了绑定范围切换、同预设新会话、工具调用前后的请求内容和恢复单会话限制。未经实际云模型和 IM 平台验证。角色卡测试使用 chara-v2 0.1.0。DSH 0.2.2-rc.5 可组合官方 ReMe 插件 0.1.3。DSH 0.3.0-rc.5 和 0.4.0-rc.2 拒绝安装这版官方插件，可改用显式服务地址。测试使用模拟模型和合成笔记，不需要云端密钥。宿主安装可能访问软件包仓库。

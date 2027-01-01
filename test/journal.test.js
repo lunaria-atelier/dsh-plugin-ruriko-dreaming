@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, readdir, writeFile, stat, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { listNights, readNight, setReview, JournalError } from '../lib/journal.js'
+import { listNights, readNight, setReview, dreamForRecall, JournalError } from '../lib/journal.js'
 
 const night = '2027-01-01'
 const id = 'dream-' + night + '-3'
@@ -51,6 +51,56 @@ test('journal pages include empty and ongoing nights without creating missing da
     night:'2026-12-31',status:'empty',attempted:1,saved:0,pending:0,approved:0,rejected:0,
   }],more:false})
   assert.deepEqual((await readNight(root,'2027-01-30')).samples,[])
+})
+
+test('a failed run with no writes keeps diagnostics but cannot claim existing samples', async t => {
+  const {root,info,rows} = await fixture(t)
+  const [existing] = (await readNight(root,night)).samples
+  const failure = {stage:'archive',code:'EXISTING_DATA'}
+  await write(info,{night,status:'failed',saved:0,attempted:0,error:{...failure,message:'PRIVATE',stack:'PRIVATE'}})
+  const expected = {night,status:'failed',saved:0,attempted:0,error:failure,pending:0,approved:0,rejected:0}
+  assert.deepEqual(await readNight(root,night),{...expected,samples:[]})
+  await assert.rejects(setReview(root,change(existing,'approved')),error('NOT_FOUND'))
+  await writeFile(rows,'PRIVATE_INVALID_JSON')
+  assert.deepEqual((await listNights(root)).nights,[expected])
+  assert.deepEqual(await readNight(root,night),{...expected,samples:[]})
+  assert.equal(await dreamForRecall(root,night,false),null)
+})
+
+test('unknown failure fields are omitted and legacy archive validation stays strict', async t => {
+  const {root,info,rows} = await fixture(t)
+  await writeFile(rows,'PRIVATE_INVALID_JSON')
+  for (const error of [{stage:'card',code:'PRIVATE_TOKEN'},{stage:'PRIVATE',code:'CARD_CHANGED'}]) {
+    await write(info,{night,status:'failed',saved:0,attempted:0,error})
+    assert.equal((await readNight(root,night)).error,undefined)
+    assert.equal((await listNights(root)).nights[0].error,undefined)
+  }
+  for (const status of ['complete','storage_error']) {
+    await write(info,{night,status,saved:0,attempted:0})
+    await assert.rejects(readNight(root,night),error('ARCHIVE_ERROR'))
+  }
+})
+
+test('saved rows from failed runs cannot be recalled and unreadable rows keep list diagnostics', async t => {
+  const {root,info,rows} = await fixture(t)
+  const personaHash = 'a'.repeat(64)
+  const failure = {stage:'save',code:'ENOSPC'}
+  await write(rows,{...sample,personaHash,inspiration:{source:'fiction'}})
+  await write(info,{...run,personaHash})
+  assert.ok(await dreamForRecall(root,night,false))
+  await write(info,{...run,personaHash,status:'storage_error',error:{...failure,path:'PRIVATE'}})
+  const page = await readNight(root,night)
+  assert.deepEqual(page.error,failure)
+  assert.equal(page.samples.length,1)
+  assert.equal(await dreamForRecall(root,night,false),null)
+  await rm(rows)
+  await mkdir(rows)
+  const [summary] = (await listNights(root)).nights
+  assert.deepEqual(summary.error,failure)
+  assert.equal(summary.status,'storage_error')
+  assert.equal(summary.saved,1)
+  assert.equal(summary.attempted,3)
+  await assert.rejects(readNight(root,night),error('ARCHIVE_ERROR'))
 })
 
 test('v0.2 samples support reversible review without rewriting the archive or exposing metadata', async t => {
