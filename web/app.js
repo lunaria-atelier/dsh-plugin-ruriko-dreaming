@@ -12,6 +12,7 @@ const paths = {
   down:'m6 9 6 6 6-6', close:'M6 6l12 12M18 6 6 18',
   yes:'m4 12 5 5L20 6', undo:'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12',
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  dawn:'M3 16h18M6 20h12M7 16a5 5 0 0 1 10 0M12 4v3M4 8l2 2m14-2-2 2',
   save:'M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16l-6-4Z',
   skip:'m5 6 6 6-6 6m8-12 6 6-6 6',
 }
@@ -46,19 +47,22 @@ const errors={NOT_OWNER:'请先用当前浏览器登录 DSH 主账号，再重�
   BAD_TIME:'请检查时间与时区。',NO_CARD:'角色卡不可用，请检查 chara-v2 是否已加载、角色名与作用域是否匹配。',
   NO_PERSONA:'尚未配置手工摘录，请使用 chara-v2 角色卡。',NO_REME:'未找到可用的 ReMe 连接，请检查同一配置下的插件或关闭日记取材。',
   BAD_CONFIG:'人物材料或模型设置不可用。',BAD_MODEL:'请选择已配置的提供方并填写模型 ID。',
+  CHAT_FAILED:'这回没能接上话。再次发送可能产生费用。',CHAT_BUSY:'瑠璃子还在整理思绪，稍后再试。',
+  CHAT_EXPIRED:'这段梦话已经结束。请关闭窗口，刷新日记。',
   UPDATE_FAILED:'DSH 没有保存更改，请检查配置是否有更高优先级的覆盖项。',ARCHIVE_ERROR:'无法读取或保存，请检查数据目录和权限。'}
 async function request(action,data={}) {
-  const control=new AbortController(),timer=setTimeout(()=>control.abort(),18000)
+  const control=new AbortController(),timer=setTimeout(()=>control.abort(),action==='chat'?100000:18000)
   try {
     const result=await fetch('api/'+action,{method:'POST',cache:'no-store',credentials:'same-origin',redirect:'error',
-      headers:{'Content-Type':'application/json','X-Ruriko-Dreaming':'1'},body:JSON.stringify(data),signal:control.signal})
+      headers:{'Content-Type':'application/json','X-Ruriko-Dreaming':'1'},body:JSON.stringify(data),signal:control.signal,
+      keepalive:action==='chat' && data.action==='close'})
     const reply=await result.json().catch(()=>null)
     if (!result.ok || !reply) throw new Error(reply?.error || ([401,403].includes(result.status)?'NOT_OWNER':'OFFLINE'))
     return reply
   } finally { clearTimeout(timer) }
 }
 const explain=e=>errors[e.message]||'连接中断。请检查 DSH，刷新后确认最新状态。'
-const state={nights:[],more:false,day:null,view:null,filter:'all',busy:false}
+const state={nights:[],more:false,day:null,view:null,morning:null,filter:'all',busy:false}
 const short=d=>Number(d.slice(5,7))+'月'+Number(d.slice(8))+'日'
 const week=d=>'周'+'日一二三四五六'[new Date(d+'T00:00:00Z').getUTCDay()]
 let toastTimer
@@ -85,7 +89,19 @@ function summary() {
     '每晚 '+plan.at+' · 最多 '+plan.nightly+' 段' : plan?'夜间计划已暂停':'查看夜间计划')
   by('timeline').replaceChildren(dates())
   by('export').disabled=!state.nights.length
+  const banner=by('morning'),info=state.morning
+  banner.hidden=!(plan?.enabled && plan.morningEnabled && info)
+  banner.replaceChildren()
+  if (!banner.hidden) {
+    const ready=info.available
+    const status={off:'邀约已暂停',waiting:'等一个适合分享的梦',skipped:'今天没有安排邀约',
+      scheduled:'已写入文件表 · 送达情况请看私聊',today:'今天的邀约时间已到',missed:'已错过今天的邀约时间',error:'无法读取邀约状态'}
+    banner.append(icon('dawn'),make('div','subject',make('strong','',ready?'瑠璃子的梦话':'清晨邀约'),
+      make('small','',ready?(info.night?short(info.night)+' · ':'')+'仅在日记里聊':status[info.state]||'请检查邀约设置')),
+      ready?button('primary',openChat,'聊聊昨晚'):button('light',openPlan,plan.morningAt,icon('slider')))
+  }
 }
+const morningInfo=()=>request('morning').catch(()=>({state:'error'}))
 function dates() {
   const group=make('div','dates')
   for(const d of state.nights) {
@@ -119,6 +135,13 @@ function counts() {
   const row=state.nights.find(item=>item.night===d.night)
   if (row) for (const k of ['saved','approved','rejected','pending','status']) row[k]=d[k]
 }
+function chatLine(me,text) {
+  const label=make('span','sr',me?'用户说':'瑠璃子说')
+  const line=make('div','line '+(me?'user':'ruri'),label)
+  if (!me) line.append(make('span','avatar',icon('moon')))
+  line.append(make('p','bubble',text))
+  return line
+}
 function card(s,index) {
   const source=s.inspiration
   const info=make('details','origin')
@@ -129,15 +152,7 @@ function card(s,index) {
     make('span','subject',make('strong','',name),make('small','',meta+'　'+s.messages.length/2+' 轮')),
     make('span','badge '+s.review,labels[s.review]),icon('down')),make('p','brief',s.scene.brief))
   const conversation=make('div','chat')
-  for (const m of s.messages) {
-    const bubble=make('p','bubble',m.content)
-    const me=m.role==='user'
-    const label=make('span','sr',me?'用户说':'瑠璃子说')
-    const line=make('div','line '+(me?'user':'ruri'),label)
-    if(!me) line.append(make('span','avatar',icon('moon')))
-    line.append(bubble)
-    conversation.append(line)
-  }
+  for (const m of s.messages) conversation.append(chatLine(m.role==='user',m.content))
   const bar=make('div','actions')
   for (const k of ['rejected','approved']) {
     const chosen=s.review===k
@@ -189,6 +204,7 @@ async function decide(s,review,undo=false) {
   try {
     const next=await request('review',{night:state.day.night,id:s.id,review,revision:s.revision})
     Object.assign(s,next)
+    if (state.view?.plan.morningEnabled) state.morning=await morningInfo()
     const opened=[...document.querySelectorAll('.entry details[open]')].map(el=>el.parentNode.id)
     render()
     for(const id of opened) if (by(id)) by(id).querySelector('details').open=true
@@ -204,8 +220,9 @@ async function select(night,refresh=false) {
   by('reload').disabled=true
   try {
     if (refresh) {
-      const [list,view]=await Promise.all([request('list'),request('plan')])
+      const [list,view,morning]=await Promise.all([request('list'),request('plan'),morningInfo()])
       state.view=view
+      state.morning=morning
       state.more=list.more
       state.nights=list.nights
       if (!state.nights.some(d=>d.night===night)) night=state.nights[0]?.night
@@ -239,6 +256,28 @@ function input(type,value) {
   return el
 }
 function field(title,el,cls='') { return make('label','field '+cls,make('span','',title),el) }
+function copyBlock(text,label,done) {
+  const value=make('p','copy-text',text)
+  const feedback=make('p','hint')
+  feedback.setAttribute('role','status')
+  const copy=button('light wide',async()=>{
+    try {
+      await navigator.clipboard.writeText(text)
+      feedback.textContent=done
+    } catch {
+      feedback.textContent='请长按上方文字，选择「复制」。'
+      if (value.isConnected) window.getSelection()?.selectAllChildren(value)
+    }
+  },label)
+  return make('div','copy-block',value,copy,feedback)
+}
+function bindingGuide(info) {
+  if (!info?.path || info.state==='error') return make('p','warning','文件表暂不可用，请刷新日记，检查数据目录权限。')
+  return make('div','setup',make('p','hint','在瑠璃子的私聊里打开 dsh-proactive 的「主动唤醒 → 新建闹钟 → 文件表」。将这条路径粘贴到「时间表文件」。'),
+    copyBlock(info.path,'复制文件表路径','路径已复制，可以粘贴到文件表了。'),
+    make('p','hint','唤醒指令可填「清晨邀约」。目标选「会话」，来源选「会话 ID」，确认是当前私聊，勾选「遵从免打扰时段」。'),
+    make('p','hint','只需绑定一次。请勿绑定群聊或另建每日闹钟。'))
+}
 function planForm(view) {
   const p=view.plan
   const allProviders=[...new Set([p.provider,...view.providers])].filter(Boolean)
@@ -283,6 +322,18 @@ function planForm(view) {
   const connection=view.direct?make('p','hint','连接到宿主已配置的 ReMe 地址。'):field('ReMe 连接',service)
   const privacy=make('p','hint')
   const more=make('div','extra',connection,field('取材日期',day),field('无合适素材时',fallback),privacy)
+  const invite=input('checkbox',p.morningEnabled)
+  const wake=input('time',p.morningAt)
+  Object.assign(wake,{min:'05:00',max:'11:59',required:true})
+  const chance=input('number',p.morningChance)
+  Object.assign(chance,{min:'0',max:'100',step:'1',inputMode:'numeric',required:true})
+  const approved=input('checkbox',p.morningApprovedOnly)
+  const guidance=make('details','binding',make('summary','','如何绑定私聊',icon('down')),
+    p.enabled && p.morningEnabled?bindingGuide(state.morning):make('p','hint','首次启用并保存后，这里会显示文件表路径。'))
+  const inviteNote=make('p','hint')
+  const morning=make('fieldset','extra',make('div','pair',field('邀约时间',wake),field('每天概率（%）',chance)),
+    make('p','hint','沿用夜间计划时区，限 05:00 至 11:59。遵守主动唤醒的静默时段。'),
+    field('只分享已收录的梦',approved,'switch'),make('p','hint','默认也可聊待审的梦。已略过或取材自 ReMe 摘要的梦不会入选。'),inviteNote,guidance)
   const note=make('p','hint')
   const save=make('button','primary wide','保存计划')
   const status=make('p','warning')
@@ -290,19 +341,22 @@ function planForm(view) {
   function update() {
     exampleRow.hidden=persona.value!=='chara-v2'
     more.hidden=mode.value==='off'
+    morning.hidden=morning.disabled=!invite.checked
+    inviteNote.textContent=enable.checked?'私聊只发邀请，梦境细节留在日记。唤醒可能消耗模型额度。':'请先启用每晚做梦。夜间计划暂停时，邀约也会暂停。'
     privacy.textContent=mode.value==='summary'?'将发送选定会话的日记短摘要。关闭后只能从宿主配置重新开启。':
       (view.scoped?'限已指定的会话。':'范围包含此工作区内所有标准 DSH 会话，多角色共用时请先限定会话。')+
       ' 仅读取日记卡，发送改编后的情境。'
     save.textContent=enable.checked?'保存并启用':'保存计划'
     note.textContent=enable.checked?'生成会把人物材料和情境发给所选模型，可能产生费用。当前若在一小时启动窗口内，保存后可能很快开始。':'关停后保留已有日记，正在生成的批次会按原计划完成。'
   }
-  for(const control of [enable,mode,persona]) control.onchange=update
+  for(const control of [enable,mode,persona,invite]) control.onchange=update
   update()
   const inputs=make('fieldset','',
     field('启用每晚做梦',enable,'switch lead'),
     make('div','pair',field('开始时间',at),field('每晚最多',limit)),field('时区',zone),zones,
     make('h3','','生成模型'),field('DSH 提供方',provider),field('模型 ID',model),choices,
-    make('h3','','角色与灵感'),field('人物材料',persona),exampleRow,field('梦境来源',mode),more)
+    make('h3','','角色与灵感'),field('人物材料',persona),exampleRow,field('梦境来源',mode),more,
+    make('h3','','清晨邀约'),field('偶尔主动聊梦',invite,'switch'),morning)
   form.append(inputs,note,status,save)
   if(!view.editable) {
     inputs.disabled=true
@@ -314,16 +368,29 @@ function planForm(view) {
     if (save.disabled) return
     const values={enabled:enable.checked,at:at.value,timeZone:zone.value.trim(),nightly:Number(limit.value),
       provider:provider.value,model:model.value.trim(),personaSource:persona.value,charaExamples:example.checked,
-      remeMode:mode.value,remeLocal:service.value==='local',remeDay:day.value,remeFallback:fallback.value}
+      remeMode:mode.value,remeLocal:service.value==='local',remeDay:day.value,remeFallback:fallback.value,
+      morningEnabled:invite.checked,...invite.checked?{morningAt:wake.value,morningChance:Number(chance.value),morningApprovedOnly:approved.checked}:{}}
     const patch=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==p[k]))
     if (!Object.keys(patch).length) {sheet.close();return}
     if (values.enabled && (!values.model || !values.provider)) {status.textContent=errors.BAD_MODEL;return}
-    if (values.enabled && !window.confirm('确认使用 '+values.provider+' / '+values.model+' 每晚生成最多 '+values.nightly+' 段对话？可能产生费用。')) return
+    if (values.morningEnabled && values.at<'12:00' && values.at>=values.morningAt) {
+      status.textContent='请将清晨邀约安排在做梦之后。'
+      wake.focus()
+      return
+    }
+    const action=values.morningEnabled?'绑定文件表后，瑠璃子可能在清晨主动私聊。':''
+    if (values.enabled && !window.confirm('确认使用 '+values.provider+' / '+values.model+' 每晚生成最多 '+values.nightly+' 段对话？'+action+'可能产生费用。')) return
     save.disabled=true
     inputs.disabled=true
     try {
       state.view=await request('save',{version:view.version,plan:patch})
+      state.morning=await morningInfo()
       summary()
+      if (sheet.open && panel.contains(form) && values.enabled && values.morningEnabled && !(p.enabled && p.morningEnabled)) {
+        modal('计划已保存 · 绑定私聊',make('div','form',bindingGuide(state.morning),
+          button('primary wide',()=>sheet.close(),'知道了')))
+        return
+      }
       if(panel.contains(form)) sheet.close()
       toast('夜间计划已保存')
     } catch(e) {
@@ -339,10 +406,98 @@ async function openPlan() {
   const wait=make('p','waiting','读取计划中…')
   modal('夜间计划',wait)
   try {
-    state.view=await request('plan')
+    const [view,morning]=await Promise.all([request('plan'),morningInfo()])
+    state.view=view
+    state.morning=morning
     summary()
     if(sheet.open && panel.contains(wait)) modal('夜间计划',planForm(state.view))
   } catch(e) { wait.textContent=explain(e) }
+}
+function openChat() {
+  if (state.busy || !state.morning?.available) return
+  const {plan,version}=state.view
+  const consent=make('div','form dream-consent',
+    make('p','','让瑠璃子讲讲昨晚的梦？'),
+    make('p','hint','开场和每次回复都会将人物材料、梦境和本段对话发给 '+plan.provider+' / '+plan.model+'，可能产生费用。'),
+    make('p','hint','可以追问 5 次。聊天只在内存中保留 20 分钟，关闭后无法续聊。不会写入 ReMe、普通会话或训练集。'),
+    make('p','hint','请把梦里的事留在这里。回到普通私聊时，只说希望她记住的现实。'),
+    button('primary wide',()=>beginChat(version),icon('dawn'),'听她讲梦'))
+  modal('聊聊昨晚',consent)
+}
+function beginChat(version) {
+  const log=make('div','chat')
+  log.setAttribute('role','log')
+  const status=make('p','hint')
+  status.setAttribute('role','status')
+  const draft=make('textarea')
+  draft.rows=2
+  draft.maxLength=400
+  draft.placeholder='想问她什么？'
+  draft.setAttribute('aria-label','回复瑠璃子')
+  draft.autocomplete='off'
+  const send=make('button','primary','发送')
+  const compose=make('form','compose',draft,send)
+  // Deliberately fixed. No context, identifiers or model/user text cross into the clipboard.
+  const handoff=make('details','binding',make('summary','','带回私聊',icon('down')),
+    copyBlock('我刚听瑠璃子讲了她昨晚的梦，梦里的情节都是虚构的。','只复制这句话','已复制。是否发送由你决定。'),
+    make('p','hint','普通私聊可能被 ReMe 记住。'))
+  handoff.hidden=true
+  const conversation=make('div','dream-talk',make('p','hint','梦境故事 · 只在这里聊，关闭即结束'),handoff,log,status,compose)
+  modal('聊聊昨晚',conversation)
+  let id,closed=false
+  const release=()=>request('chat',{action:'close',id}).catch(()=>{})
+  const timer=setTimeout(()=>{
+    if (panel.contains(conversation)) {sheet.close();toast('20 分钟到了，梦话已结束。')}
+  },20*60*1000)
+  function finish() {
+    closed=true
+    clearTimeout(timer)
+    sheet.removeEventListener('close',finish)
+    window.removeEventListener('pagehide',finish)
+    conversation.replaceChildren()
+    if (id) release()
+  }
+  sheet.addEventListener('close',finish)
+  window.addEventListener('pagehide',finish)
+  draft.oninput=()=>{send.disabled=!draft.value.trim()}
+  compose.onsubmit=ev=>{
+    ev.preventDefault()
+    if (!send.disabled && id && draft.value.trim()) tell(draft.value.trim())
+  }
+  async function tell(text) {
+    compose.hidden=!id
+    send.disabled=draft.readOnly=true
+    status.className='hint'
+    status.textContent=id?'瑠璃子正在回复…':'瑠璃子正在回想昨晚的梦…'
+    const line=text?chatLine(true,text):null
+    if (line) { log.append(line);draft.value='' }
+    panel.scrollTop=panel.scrollHeight
+    try {
+      const result=await request('chat',id?{action:'say',id,text}:{action:'open',version})
+      if (closed || !sheet.open || !panel.contains(conversation)) {
+        // The owner may have dismissed the opening turn before its id arrived.
+        if (!id) {id=result.id;release()}
+        return
+      }
+      id=result.id
+      handoff.hidden=false
+      log.append(chatLine(false,result.reply))
+      compose.hidden=!result.remaining
+      status.textContent=result.remaining?'还能追问 '+result.remaining+' 次 · 每次最多 400 字':'今天先聊到这里吧。'
+    } catch(e) {
+      if (closed) return
+      line?.remove()
+      draft.value=text||''
+      status.className='warning'
+      status.textContent=explain(e)
+      if (!id || ['CHAT_EXPIRED','CONFLICT','NOT_OWNER','NO_CARD'].includes(e.message)) compose.hidden=true
+    } finally {
+      draft.readOnly=false
+      draft.oninput()
+      if (!closed && panel.contains(conversation)) panel.scrollTop=panel.scrollHeight
+    }
+  }
+  tell()
 }
 function openExport() {
   const available=state.nights.filter(d=>d.approved)

@@ -213,7 +213,7 @@ async function fixture(t, profile, format, memory) {
   const outputs = async () => (await files()).filter(f => /^\d{4}-\d\d-\d\d\.jsonl$/.test(f))
   async function verify(log) {
     assert.doesNotMatch(log, /屋檐的尾奏|MOCK_PRIVATE_REASONING/)
-    assert.equal(dreams.length, 1, 'expected exactly one teacher call. ' + (memory ? '' : log.slice(-1500)))
+    assert.equal(dreams.length, 1, 'expected exactly one teacher call. ' + (memory ? '' : log.slice(-1500).replace(/token=[^\s]+/g,'token=redacted')))
     assert.ok(!dreams[0].tools?.length)
     if (!card) assert.ok(JSON.stringify(dreams).includes(persona))
     assert.doesNotMatch(JSON.stringify(dreams), /PRIVATE_MAIN_SENTINEL/)
@@ -276,7 +276,7 @@ async function idleWeb(t, format, memory) {
     const deadline = Date.now() + 45000
     while (!(await outputs()).length || !log.includes('127.0.0.1:')) {
       assert.ok(child.exitCode === null && child.signalCode === null && Date.now() < deadline,
-        'Web host stopped or did not produce a dream within 45s. ' + (memory ? '' : log.slice(-1500)))
+        'Web host stopped or did not produce a dream within 45s. ' + (memory ? '' : log.slice(-1500).replace(/token=[^\s]+/g,'token=redacted')))
       await sleep(100)
     }
     await sleep(350)

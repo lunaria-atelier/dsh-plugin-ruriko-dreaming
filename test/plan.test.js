@@ -52,3 +52,16 @@ test('local ReMe selector is restricted to a fixed loopback address, never borro
   assert.equal(memoryRoute(f.cfg).url.port,'8888')
   assert.doesNotMatch(JSON.stringify(f.plan()),/8888/)
 })
+
+test('morning sharing requires opt-in, local morning time and a whole percentage',async()=>{
+  const f=fixture(), {version,plan}=f.plan()
+  assert.equal(plan.morningEnabled,false)
+  assert.equal(plan.morningAt,'08:35')
+  assert.equal(plan.morningChance,25)
+  for(const patch of [{morningAt:'00:15'},{morningAt:'12:00'},{morningChance:2.7},{morningChance:101},
+     {morningEnabled:true,at:'09:45'},{morningApprovedOnly:1},{morningEnabled:'yes'},{schedule_file:'/tmp/foo'}])
+    await assert.rejects(f.save({version,plan:patch}))
+  const saved=await f.save({version,plan:{enabled:true,morningEnabled:true,morningChance:0,morningApprovedOnly:true}})
+  assert.equal(saved.plan.morningChance,0)
+  assert.equal(saved.plan.morningApprovedOnly,true)
+})

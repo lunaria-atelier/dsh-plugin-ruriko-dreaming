@@ -23,6 +23,7 @@
       <button id="choose" aria-label="选择日期" aria-haspopup="dialog" disabled>晚安</button>
       <button id="schedule" aria-label="查看夜间计划">读取计划中…</button>
     </section>
+    <section id="morning" aria-label="清晨邀约" hidden></section>
     <div class="layout">
       <aside><h2>往期日记</h2><div id="timeline"></div></aside>
       <section class="content" aria-label="梦境对话">
@@ -31,7 +32,7 @@
         <div id="feed" aria-live="polite" aria-busy="true"><p class="waiting">正在翻开日记…</p></div>
       </section>
     </div>
-    <footer>合成对话仅供审核 · 不写回 ReMe</footer>
+    <footer>梦境是虚构的 · 日记不会回写 ReMe</footer>
   </main>
   <dialog aria-labelledby="dialogTitle" id="sheet">
     <div class="sheet-head"><h2 id="dialogTitle"></h2><button id="close" aria-label="关闭"></button></div>

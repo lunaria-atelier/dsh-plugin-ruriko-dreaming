@@ -50,6 +50,11 @@ h1{font-size:20px;letter-spacing:1px;line-height:1.35}
 #choose svg{width:18px}
 #schedule{color:#eee9ff;font-size:12px;min-height:36px;padding:0 9px 0 0;gap:6px}
 #schedule svg{width:15px}
+#morning{margin-top:14px;display:flex;align-items:center;gap:11px;padding:14px 16px;border:1px solid var(--edge);
+  background:linear-gradient(115deg,var(--surface),var(--mist));border-radius:18px}
+#morning>svg,.binding svg{color:var(--violet)}
+#morning>svg{width:26px;height:26px}
+#morning button,.compose button{min-width:0;flex:none}
 .layout{margin-top:15px}
 aside{display:none}
 .content{min-width:0}
@@ -118,6 +123,24 @@ input[type=checkbox]{accent-color:#6859b9}
 .switch input:checked:before{left:22px}
 .form h3{font-size:15px;padding:16px 0 12px;border-top:1px solid var(--edge)}
 .form .hint,.warning{font-size:13px;margin:0 0 14px}
+.binding{margin-bottom:14px;border-radius:15px;background:var(--mist);padding:3px 13px}
+.binding summary{font-size:14px;font-weight:600;color:var(--violet);justify-content:space-between}
+.setup{padding-top:5px}
+.copy-block .light{margin:10px 0}
+.copy-text{user-select:all;-webkit-user-select:all;border:1px dashed var(--edge);
+  border-radius:11px;background:var(--paper);padding:11px;overflow-wrap:anywhere}
+.setup .copy-text{font:13px/1.55 ui-monospace,monospace}
+.dream-consent,.setup{overflow-wrap:anywhere}
+.dream-consent>p:first-child{font:600 19px/1.6 var(--serif);margin-bottom:12px}
+.dream-talk .hint{font-size:13px}
+.dream-talk .binding{margin-top:10px}
+.dream-talk .binding .hint{margin-bottom:10px}
+.dream-talk .binding .hint:empty{display:none}
+.dream-talk .chat:empty{display:none}
+.dream-talk .chat:empty+p{padding-top:20px}
+.compose{display:flex;gap:8px;margin-top:10px;align-items:flex-end}
+.compose textarea{flex:1;resize:vertical;min-width:0;min-height:46px;border:1px solid var(--edge);border-radius:14px;
+  font:inherit;font-size:16px;color:var(--ink);background:var(--mist);padding:10px}
 .warning{color:var(--warn)}
 .form:has(.extra:not([hidden]))>.hint{border-top:1px solid var(--edge);padding-top:12px}
 .check input{width:21px;min-height:21px;height:21px}

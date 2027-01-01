@@ -1,4 +1,5 @@
 import z from '@deepseek-ai/schemastery'
+import { morningService } from './lib/morning.js'
 import { start } from './lib/night.js'
 import { installJournal } from './lib/web.js'
 
@@ -24,6 +25,10 @@ export const Config = z.object({
   timeZone: z.string().default('Asia/Hong_Kong').volatile().description('IANA 时区。'),
   at: z.string().default('02:30').volatile().description('24 小时制 HH:mm。启动窗口为一小时，过时跳过。'),
   nightly: z.number().min(1).max(8).step(1).default(3).volatile().description('每夜最多发起几次生成请求，每次一段对话。'),
+  morningEnabled: z.boolean().default(false).volatile().description('生成清晨邀约文件表，需在 dsh-proactive 绑定一次目标私聊。'),
+  morningAt: z.string().default('08:35').volatile().description('邀约时间 05:00–11:59，使用夜间计划的时区。'),
+  morningChance: z.number().min(0).max(100).step(1).default(25).volatile().description('有合适梦境的早晨，按此百分比抽取邀约。'),
+  morningApprovedOnly: z.boolean().default(false).volatile().description('只邀请和讲述已收录的梦。'),
   maxTokens: z.number().min(512).max(8192).step(1).default(2048).description('单次生成的输出 token 上限，实际以提供方为准。'),
 })
 
@@ -32,6 +37,8 @@ export function apply(ctx, config) {
   const current = () => Object.fromEntries(Object.entries(config).map(([key, value]) =>
     [key, typeof value?.get === 'function' ? value.get() : value]))
   ctx.effect(() => start(ctx.llm, current, findEntry))
+  const mornings = morningService(current,findEntry)
+  ctx.effect(mornings.start)
   // Review remains available on the owner's Web profile even while scheduling is paused.
-  ctx.inject(['webServer', 'connection'], web => installJournal(web, current, findEntry, ctx.fiber.entry.options.id))
+  ctx.inject(['webServer', 'connection'], web => installJournal(web, current, findEntry, ctx.fiber.entry.options.id, mornings))
 }
