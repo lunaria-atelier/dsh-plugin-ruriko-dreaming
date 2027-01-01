@@ -32,13 +32,35 @@ window.__ModuleLoader__.load({
     function apply(ctx) {
       // This gate hides the entry from viewers. Every actual HTTP request
       // is independently checked by the host, including direct bookmarks.
-      ctx.remoteAccess.whenAccess('ruriko-dreaming/diary', function* () {
+      const action = 'ruriko-dreaming/diary'
+      function* mount() {
         yield ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main', key: id,
         }, Diary))
         yield ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
           name: 'sidebar.panellist', id, order: 15, label: () => label,
         }, Moon))
+      }
+      if (typeof ctx.remoteAccess.whenAccess === 'function') {
+        ctx.remoteAccess.whenAccess(action, mount)
+        return
+      }
+      // DSH 0.2.1 supplies observable access sources but no whenAccess.
+      // No grant is defined for this private resource. Only owners pass.
+      const access = ctx.remoteAccess.source?.(id, 'diary', action)
+      if (!access) return
+      ctx.effect(() => {
+        let remove = []
+        function clear() {
+          for (const dispose of remove.splice(0).reverse()) dispose()
+        }
+        function sync() {
+          if (!access.getSnapshot()) clear()
+          else if (!remove.length) remove = [...mount()]
+        }
+        sync()
+        const stop = access.subscribe(sync)
+        return () => { stop(); clear() }
       })
     }
 

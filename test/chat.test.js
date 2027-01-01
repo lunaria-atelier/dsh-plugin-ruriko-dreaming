@@ -10,7 +10,7 @@ const opening = '昨晚我梦见你抱着一台会咕噜叫的合成器。'
 const followup = '那就让它暂时留在梦里吧。'
 
 function fixture(t) {
-  const cfg = {enabled:true,morningEnabled:true,provider:'mock',model:'test',maxTokens:1024,nightly:2,
+  const cfg = {enabled:true,journalChatEnabled:true,provider:'mock',model:'test',maxTokens:1024,nightly:2,
     persona:'温和而好奇的瑠璃子，只用于测试的专属材料。',remeMode:'themes',remeSessionIds:['PRIVATE_SESSION']}
   const messages = ['我买了一台合成器。','有声音吗？','它会咕噜叫。','那它喜欢吃什么呀？']
     .map((content,i)=>({role:i%2?'assistant':'user',content}))
@@ -77,7 +77,7 @@ test('reopening replaces the previous room, late close cannot cancel it, and exp
 })
 
 test('pauses, unavailable dreams, rejected samples, summaries and changed cards fail closed',async t=>{
-  for (const change of [f=>f.cfg.enabled=false, f=>f.cfg.morningEnabled=false,
+  for (const change of [f=>f.cfg.enabled=false, f=>f.cfg.journalChatEnabled=false,
     f=>f.dream=null, f=>f.sample.review='rejected', f=>f.sample.inspiration.mode='summary']) {
     const f = fixture(t)
     change(f)

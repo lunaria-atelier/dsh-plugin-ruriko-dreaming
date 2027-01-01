@@ -53,27 +53,32 @@ test('local ReMe selector is restricted to a fixed loopback address, never borro
   assert.doesNotMatch(JSON.stringify(f.plan()),/8888/)
 })
 
-test('morning sharing requires opt-in, local morning time and a whole percentage',async()=>{
-  const f=fixture(), {version,plan}=f.plan()
-  assert.equal(plan.morningEnabled,false)
-  assert.equal(plan.morningAt,'08:35')
-  assert.equal(plan.morningChance,25)
-  for(const patch of [{morningAt:'00:15'},{morningAt:'12:00'},{morningChance:2.7},{morningChance:101},
-     {morningEnabled:true,at:'09:45'},{morningApprovedOnly:1},{morningEnabled:'yes'},{schedule_file:'/tmp/foo'}])
+test('legacy settings grant no access; the diary is independently opt-in',async()=>{
+  const f=fixture()
+  Object.assign(f.cfg,{morningMode:'natural',morningSessionId:'old',morningEnabled:true})
+  const {version,plan}=f.plan()
+  assert.equal(plan.recallEnabled,false)
+  assert.equal(plan.journalChatEnabled,false)
+  assert.equal(plan.recallSessionId,'')
+  assert.equal(plan.recallPreset,'')
+  assert.ok(!Object.keys(plan).some(k=>k.startsWith('morning')))
+  for (const patch of [{morningEnabled:true},{recallApprovedOnly:1},{journalChatEnabled:1},{schedule_file:'/tmp/a'}])
     await assert.rejects(f.save({version,plan:patch}))
-  const saved=await f.save({version,plan:{enabled:true,morningEnabled:true,morningChance:0,morningApprovedOnly:true}})
-  assert.equal(saved.plan.morningChance,0)
-  assert.equal(saved.plan.morningApprovedOnly,true)
+  const saved=await f.save({version,plan:{journalChatEnabled:true,recallApprovedOnly:true}})
+  assert.equal(saved.plan.journalChatEnabled,true)
+  assert.equal(saved.plan.recallEnabled,false)
 })
 
-test('natural mode is opt-in and pins a private DSH id separately from ReMe filters',async()=>{
-  const f=fixture(), {version,plan}=f.plan()
-  assert.equal(plan.morningMode,'journal')
-  assert.equal(plan.morningSessionId,'')
-  const natural={enabled:true,morningEnabled:true,morningMode:'natural'}
-  for(const id of ['',123,'..','room/other','sid\nmore','sk-dummy','dsh-'+'b'.repeat(24)])
-    await assert.rejects(f.save({version,plan:{...natural,morningSessionId:id}}),{code:'BAD_SESSION'})
-  const saved=await f.save({version,plan:{...natural,morningSessionId:'fixture-private'}})
-  assert.equal(saved.plan.morningSessionId,'fixture-private')
+test('recall pins a private DSH id AND preset separately from ReMe filters',async()=>{
+  const f=fixture(),{version}=f.plan()
+  const valid={enabled:true,recallEnabled:true,recallSessionId:'fixture-private',recallPreset:'qq-chat'}
+  for (const id of ['',123,'..','room/other','sid\nmore','sk-dummy','dsh-'+'b'.repeat(24),'*']) {
+    await assert.rejects(f.save({version,plan:{...valid,recallSessionId:id}}),{code:'BAD_SESSION'})
+    await assert.rejects(f.save({version,plan:{...valid,recallPreset:id}}),{code:'BAD_PRESET'})
+  }
+  const saved=await f.save({version,plan:valid})
+  assert.equal(saved.plan.recallSessionId,'fixture-private')
+  assert.equal(saved.plan.recallPreset,'qq-chat')
+  assert.equal((await f.save({version:saved.version,plan:{recallPreset:"日常私聊"}})).plan.recallPreset,"日常私聊")
   assert.deepEqual(f.cfg.remeSessionIds,['PRIVATE_SESSION'])
 })

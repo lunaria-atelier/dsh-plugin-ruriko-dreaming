@@ -153,6 +153,12 @@ async function fixture(t, profile, format, memory) {
         }) + '\n\n')
       }
       chunk({ role: 'assistant' })
+      if (body.tools?.some(t=>t.function?.name==='ruriko_recall_dream') &&
+          body.messages.at(-1)?.role==='user' && JSON.stringify(body.messages.at(-1)).includes('RECALL_FIXTURE')) {
+        chunk({tool_calls:[{index:0,id:'recall_fixture',type:'function',function:{name:'ruriko_recall_dream',arguments:'{}'}}]})
+        chunk({},'tool_calls')
+        return res.end('data: [DONE]\n\n')
+      }
       if (dream) {
         chunk({ reasoning_content: 'MOCK_PRIVATE_REASONING' })
         chunk({ content: JSON.stringify({ messages }) })
@@ -356,4 +362,62 @@ test('a plan enabled on the phone reaches the next scheduler check without resta
     const force=setTimeout(()=>child.kill('SIGKILL'),5000)
     try { await closed } finally { clearTimeout(force) }
   }
+})
+
+test('DSH scopes the recall tool to the selected preset and conversation and discloses only on dispatch', options, async t=>{
+  const {run,patch,env,cwd,other,verify}=await fixture(t,'headless')
+  // Headless has no preset composition by default. Mount one through the
+  // host's own preset registry in a disposable profile, as Web does on create.
+  const helper=await mkdtemp(join(cwd,'mount-'))
+  const name='dsh-plugin-fixture-mount'
+  await writeFile(join(helper,'package.json'),JSON.stringify({
+    name,version:'0.0.1',type:'module',main:'./index.js',dsh:{bundle:{patch:'./cordis.patch.yml'}},
+  }))
+  await writeFile(join(helper,'index.js'),`
+    export const name='fixture-mount'
+    export const inject=['agents','agentPresets']
+    export function apply(ctx) {
+      ctx.on('agent/created',async ({agent})=>{
+        await agent.ctx.get('agentPresets').mount(agent.ctx,'test-chat')
+      },{global:true})
+    }`)
+  await writeFile(join(helper,'cordis.patch.yml'),JSON.stringify([{insert:[
+    {id:'fixture-mount',name},
+    {id:'agent-preset-registry',name:'@deepseek-ai/dsh-agent-preset-registry',config:{default:'test-chat'}},
+    {id:'preset-test-chat',name:'@deepseek-ai/dsh-agent-preset',config:{id:'test-chat',plugins:[]}},
+  ]}]))
+  await promisify(execFile)(process.platform==='win32'?'npm.cmd':'npm',['pack','--ignore-scripts','--silent'],{cwd:helper,env})
+  await run('plugin','--profile','headless','add',join(helper,name+'-0.0.1.tgz'))
+  const entries=JSON.parse(await readFile(patch,'utf8'))
+  const config=entries.find(e=>e.id==='ruriko-dreaming').config
+  const invoke=async(text,sid)=>{
+    other.length=0
+    await writeFile(patch,JSON.stringify(entries))
+    return run('headless','--patch',patch,'--json',...(sid?['--session-id',sid]:[]),text)
+  }
+  const offers=()=>other.some(body=>body.tools?.some(t=>t.function?.name==='ruriko_recall_dream'))
+  const {stdout}=await invoke('PRIVATE_MAIN_SENTINEL')
+  const sid=JSON.parse(stdout.split('\n')[0]).sessionId
+  assert.ok(sid)
+  await verify('')
+  assert.equal(offers(),false)
+  // Select today's fixture even if the test first ran after local noon.
+  Object.assign(config,{at:'02:30',recallEnabled:true,recallPreset:'test-chat',recallSessionId:sid})
+  await invoke('早上好',sid)
+  assert.ok(offers())
+  assert.doesNotMatch(JSON.stringify(other),/屋檐的尾奏|fictional_dream/)
+  await invoke('RECALL_FIXTURE')
+  assert.equal(offers(),false)
+  config.recallPreset='another'
+  await invoke('RECALL_FIXTURE',sid)
+  assert.equal(offers(),false)
+  config.recallPreset='test-chat'
+  await invoke('RECALL_FIXTURE',sid)
+  assert.ok(offers())
+  assert.equal(other.length,2)
+  assert.doesNotMatch(JSON.stringify(other[0]),/屋檐的尾奏|fictional_dream/)
+  const output=JSON.stringify(other[1].messages.at(-1))
+  assert.match(output,/fictional_dream/)
+  assert.match(output,/屋檐的尾奏/)
+  assert.doesNotMatch(output,/仅供测试的瑠璃子人格|PRIVATE_MAIN_SENTINEL|personaHash|MOCK_PRIVATE_REASONING/)
 })
