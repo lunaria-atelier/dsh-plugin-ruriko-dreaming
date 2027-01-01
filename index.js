@@ -1,4 +1,6 @@
 import z from '@deepseek-ai/schemastery'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { installNatural } from './lib/natural.js'
 import { morningService } from './lib/morning.js'
 import { start } from './lib/night.js'
 import { installJournal } from './lib/web.js'
@@ -26,6 +28,8 @@ export const Config = z.object({
   at: z.string().default('02:30').volatile().description('24 小时制 HH:mm。启动窗口为一小时，过时跳过。'),
   nightly: z.number().min(1).max(8).step(1).default(3).volatile().description('每夜最多发起几次生成请求，每次一段对话。'),
   morningEnabled: z.boolean().default(false).volatile().description('生成清晨邀约文件表，需在 dsh-proactive 绑定一次目标私聊。'),
+  morningMode: z.union(['journal','natural']).default('journal').volatile().description('独立聊梦只在日记里讲。自然聊梦在指定私聊中讲述，普通对话可能被 ReMe 采集。'),
+  morningSessionId: z.string().default('').volatile().description('自然聊梦限定的私人 DSH 会话 ID，须与文件表目标一致。'),
   morningAt: z.string().default('08:35').volatile().description('邀约时间 05:00–11:59，使用夜间计划的时区。'),
   morningChance: z.number().min(0).max(100).step(1).default(25).volatile().description('有合适梦境的早晨，按此百分比抽取邀约。'),
   morningApprovedOnly: z.boolean().default(false).volatile().description('只邀请和讲述已收录的梦。'),
@@ -39,6 +43,7 @@ export function apply(ctx, config) {
   ctx.effect(() => start(ctx.llm, current, findEntry))
   const mornings = morningService(current,findEntry)
   ctx.effect(mornings.start)
+  mornings.cancelOffer = installNatural(ctx, {current,currentDream:mornings.currentDream,createUserMessage})
   // Review remains available on the owner's Web profile even while scheduling is paused.
   ctx.inject(['webServer', 'connection'], web => installJournal(web, current, findEntry, ctx.fiber.entry.options.id, mornings))
 }

@@ -65,3 +65,15 @@ test('morning sharing requires opt-in, local morning time and a whole percentage
   assert.equal(saved.plan.morningChance,0)
   assert.equal(saved.plan.morningApprovedOnly,true)
 })
+
+test('natural mode is opt-in and pins a private DSH id separately from ReMe filters',async()=>{
+  const f=fixture(), {version,plan}=f.plan()
+  assert.equal(plan.morningMode,'journal')
+  assert.equal(plan.morningSessionId,'')
+  const natural={enabled:true,morningEnabled:true,morningMode:'natural'}
+  for(const id of ['',123,'..','room/other','sid\nmore','sk-dummy','dsh-'+'b'.repeat(24)])
+    await assert.rejects(f.save({version,plan:{...natural,morningSessionId:id}}),{code:'BAD_SESSION'})
+  const saved=await f.save({version,plan:{...natural,morningSessionId:'fixture-private'}})
+  assert.equal(saved.plan.morningSessionId,'fixture-private')
+  assert.deepEqual(f.cfg.remeSessionIds,['PRIVATE_SESSION'])
+})

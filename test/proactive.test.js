@@ -94,6 +94,58 @@ test('dsh-proactive syncs one private morning wake and retracts it when disabled
     } finally { await runtime.disposeAll() }
   })
 
+  await t.test('natural mode delivers only spoken words to the ReMe outbox after consent', {skip:!reme}, async()=>{
+    const { createFramingMessage } = await load(proactive,'framing.js')
+    const { ReMeRuntime } = await load(reme,'runtime.js')
+    const { naturalBridge } = await import('../lib/natural.js')
+    const { currentMorning } = await import('../lib/morning.js')
+    const config={...cfg,morningMode:'natural',morningSessionId:sessionId}
+    await reconcileMorning(config,{root,now})
+    assert.equal((await sync()).updated,1)
+    const alarm=store.listAlarms().find(a=>a.declared)
+    const file=await readFile(path,'utf8')
+    assert.ok(!file.includes(sessionId))
+    assert.doesNotMatch(file,/纸月亮|勺子|杯底|测试用的角色摘录|梦境日记」点/)
+    const time=Date.parse(alarm.nextDueAt)
+    const clock=()=>new Date(time+30000)
+    const frame=createFramingMessage({alarm,now:clock(),quiet:false,userPresence:'cold'})
+    const batches=[]
+    const runtime=new ReMeRuntime({async autoMemory(rows) {batches.push(rows);return {ok:true}}},{
+      autoMemoryEnabled:true,autoMemoryInterval:1,autoMemoryQueueDir:join(root,'natural-queue'),
+      timezone:cfg.timeZone,endpoint:'http://127.0.0.1:2333',shutdownTimeoutMs:1000,
+    })
+    const bridge=naturalBridge({current:()=>config,clock,
+      currentDream:()=>currentMorning(config,{root,now:clock()}),createUserMessage:m=>({...m,id:'notice',role:'user'})})
+    let seq=0
+    const session={id:sessionId}
+    function emit(type,data) {
+      const ev={type,data,time,seq:++seq}
+      bridge.capture(session,ev)
+      runtime.capture(session,ev)
+    }
+    async function turn(input,answer) {
+      emit('turn/start',{})
+      const messages=[input]
+      const result=await bridge.preStep({agent:{session},step:1,messages},async()=>({kind:'enter',messages}))
+      for (const m of result.messages) emit('user/message',m)
+      emit('assistant/message',{message:{content:answer}})
+      emit('turn/end',{reason:{kind:'completed'}})
+      await runtime.drain()
+      return result.messages
+    }
+    try {
+      assert.equal((await turn(frame,'昨晚做了个梦，想听吗？')).length,1)
+      assert.deepEqual(batches,[])
+      const reply={id:'reply',source:{kind:'user'},content:'好呀，讲讲。'}
+      const answer='我昨晚梦见纸月亮掉进茶里了。'
+      const rows=await turn(reply,answer)
+      assert.equal(rows.length,2)
+      assert.match(rows[0].content[0].text,/勺子/)
+      assert.deepEqual(batches.map(batch=>batch.map(m=>m.content[0].text)),[[reply.content,answer]])
+      assert.doesNotMatch(JSON.stringify(batches),/勺子|虚构片段|ruriko-dreaming/)
+    } finally { await runtime.disposeAll() }
+  })
+
   await reconcileMorning({...cfg, morningEnabled:false}, {root,now})
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).entries, [])
   assert.equal((await sync()).removed, 1)

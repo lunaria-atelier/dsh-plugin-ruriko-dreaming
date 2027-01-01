@@ -44,7 +44,8 @@ const topics={music:'旋律与和弦',debug:'排错小记',model:'模型实验',
   pivot:'话锋一转',uncertainty:'没有把握的事',joy:'分享喜悦',curiosity:'奇思妙想',summary:'日记遐想'}
 const errors={NOT_OWNER:'请先用当前浏览器登录 DSH 主账号，再重新打开日记。',NOT_FOUND:'这条记录已不在原处，请刷新。',
   BAD_REQUEST:'请检查输入后重试。',CONFLICT:'另一处已经修改过这份记录，请刷新后再试。',READ_ONLY:'当前 DSH 配置只读。',
-  BAD_TIME:'请检查时间与时区。',NO_CARD:'角色卡不可用，请检查 chara-v2 是否已加载、角色名与作用域是否匹配。',
+  BAD_TIME:'请检查时间与时区。',BAD_SESSION:'请填写 dsh-proactive 绑定的私聊会话 ID，不能使用 ReMe 生成的摘要 ID。',
+  NO_CARD:'角色卡不可用，请检查 chara-v2 是否已加载、角色名与作用域是否匹配。',
   NO_PERSONA:'尚未配置手工摘录，请使用 chara-v2 角色卡。',NO_REME:'未找到可用的 ReMe 连接，请检查同一配置下的插件或关闭日记取材。',
   BAD_CONFIG:'人物材料或模型设置不可用。',BAD_MODEL:'请选择已配置的提供方并填写模型 ID。',
   CHAT_FAILED:'这回没能接上话。再次发送可能产生费用。',CHAT_BUSY:'瑠璃子还在整理思绪，稍后再试。',
@@ -91,13 +92,15 @@ function summary() {
   by('export').disabled=!state.nights.length
   const banner=by('morning'),info=state.morning
   banner.hidden=!(plan?.enabled && plan.morningEnabled && info)
+  const natural=!banner.hidden && plan.morningMode==='natural'
+  by('boundary').textContent=natural?'日记聊梦独立进行 · 私聊内容可能进入 ReMe':'梦境是虚构的 · 日记不会回写 ReMe'
   banner.replaceChildren()
   if (!banner.hidden) {
     const ready=info.available
     const status={off:'邀约已暂停',waiting:'等一个适合分享的梦',skipped:'今天没有安排邀约',
       scheduled:'已写入文件表 · 送达情况请看私聊',today:'今天的邀约时间已到',missed:'已错过今天的邀约时间',error:'无法读取邀约状态'}
-    banner.append(icon('dawn'),make('div','subject',make('strong','',ready?'瑠璃子的梦话':'清晨邀约'),
-      make('small','',ready?(info.night?short(info.night)+' · ':'')+'仅在日记里聊':status[info.state]||'请检查邀约设置')),
+    banner.append(icon('dawn'),make('div','subject',make('strong','',ready?'瑠璃子的梦话':natural?'清晨邀约 · 自然聊梦':'清晨邀约'),
+      make('small','',ready?(info.night?short(info.night)+' · ':'')+(natural?'也可在日记里聊':'仅在日记里聊'):status[info.state]||'请检查邀约设置')),
       ready?button('primary',openChat,'聊聊昨晚'):button('light',openPlan,plan.morningAt,icon('slider')))
   }
 }
@@ -151,6 +154,8 @@ function card(s,index) {
     make('span','series',String(index+1).padStart(2,'0')),
     make('span','subject',make('strong','',name),make('small','',meta+'　'+s.messages.length/2+' 轮')),
     make('span','badge '+s.review,labels[s.review]),icon('down')),make('p','brief',s.scene.brief))
+  if (s.teacher?.provider && s.teacher.model)
+    info.append(make('p','teacher',make('strong','','做梦模型'),s.teacher.provider+' / '+s.teacher.model))
   const conversation=make('div','chat')
   for (const m of s.messages) conversation.append(chatLine(m.role==='user',m.content))
   const bar=make('div','actions')
@@ -278,6 +283,25 @@ function bindingGuide(info) {
     make('p','hint','唤醒指令可填「清晨邀约」。目标选「会话」，来源选「会话 ID」，确认是当前私聊，勾选「遵从免打扰时段」。'),
     make('p','hint','只需绑定一次。请勿绑定群聊或另建每日闹钟。'))
 }
+const validSession=id=>typeof id==='string' && /^[A-Za-z0-9._-]{1,200}$/.test(id) &&
+  !/^\.{1,2}$|^dsh-[a-f\d]{24}$|^(?:sk-|ghp_)/i.test(id)
+
+// Owner-initiated lookup only. Never use the latest session or a workspace fallback.
+async function boundSession(path) {
+  const control=new AbortController(),timer=setTimeout(()=>control.abort(),8000)
+  try {
+    const res=await fetch('/api/dsh-proactive/state',{method:'GET',cache:'no-store',
+      credentials:'same-origin',mode:'same-origin',redirect:'error',signal:control.signal})
+    if (!res.ok) throw new Error()
+    const {alarms}=await res.json()
+    if (!Array.isArray(alarms)) throw new Error()
+    const files=alarms.filter(a=>a?.type==='file' && a.scheduleFile===path && a.state==='scheduled')
+    const alarm=files[0]
+    if (files.length!==1 || alarm.targetMode!=='resume' || alarm.targetSource!=='session' ||
+        !validSession(alarm.targetSessionId)) return null
+    return alarm.targetSessionId
+  } finally { clearTimeout(timer) }
+}
 function planForm(view) {
   const p=view.plan
   const allProviders=[...new Set([p.provider,...view.providers])].filter(Boolean)
@@ -328,12 +352,42 @@ function planForm(view) {
   const chance=input('number',p.morningChance)
   Object.assign(chance,{min:'0',max:'100',step:'1',inputMode:'numeric',required:true})
   const approved=input('checkbox',p.morningApprovedOnly)
+  const sharing=selectBox([['journal','独立聊梦'],['natural','自然聊梦']],p.morningMode||'journal')
+  const session=input('text',p.morningSessionId||'')
+  Object.assign(session,{spellcheck:false,autocapitalize:'none',placeholder:'识别或手动填写 DSH 会话 ID'})
+  session.setAttribute('autocorrect','off')
+  const feedback=make('p','hint')
+  feedback.setAttribute('role','status')
+  session.oninput=()=>{feedback.textContent=''}
+  const detect=button('light wide',async()=>{
+    const path=state.morning?.path
+    if (!path) {feedback.textContent='无法读取文件表路径。请先保存清晨邀约并绑定私聊。';return}
+    detect.disabled=session.readOnly=save.disabled=true
+    feedback.textContent='正在核对这份文件表…'
+    try {
+      const id=await boundSession(path)
+      if (id) {
+        session.value=id
+        feedback.textContent='已填入会话 ID。保存前请核对这是你和瑠璃子的私聊。'
+      } else {
+        feedback.textContent='没有找到唯一匹配的私聊。请检查文件表是否启用、目标是否选了「会话 ID」，或手动填写。'
+      }
+    } catch {
+      feedback.textContent='无法读取 dsh-proactive 的闹钟。请检查插件，或手动填写私聊会话 ID。'
+    } finally { detect.disabled=session.readOnly=false;save.disabled=!view.editable }
+  },icon('reload'),'识别已绑定的私聊')
+  const natural=make('fieldset','natural',
+    make('p','hint','闹钟里只有邀约。当天在同一私聊里，第一句回复「好呀」「讲讲」或「想听」，梦境片段就会进入 DSH 会话历史并发给私聊模型。'),
+    make('p','caution','ReMe 官方插件会跳过内部提示，但开启自动记忆后可采集你和瑠璃子说的话，仍可能把梦当成现实。'),
+    field('私聊会话 ID',session),detect,feedback,
+    make('p','hint','只绑定你和瑠璃子的私聊，勿填群聊 ID 或 ReMe 摘要 ID。'))
   const guidance=make('details','binding',make('summary','','如何绑定私聊',icon('down')),
-    p.enabled && p.morningEnabled?bindingGuide(state.morning):make('p','hint','首次启用并保存后，这里会显示文件表路径。'))
+    p.enabled && p.morningEnabled?bindingGuide(state.morning):make('p','hint','首次设置可先保存「独立聊梦」，绑定文件表后再切换到「自然聊梦」。'))
   const inviteNote=make('p','hint')
   const morning=make('fieldset','extra',make('div','pair',field('邀约时间',wake),field('每天概率（%）',chance)),
     make('p','hint','沿用夜间计划时区，限 05:00 至 11:59。遵守主动唤醒的静默时段。'),
-    field('只分享已收录的梦',approved,'switch'),make('p','hint','默认也可聊待审的梦。已略过或取材自 ReMe 摘要的梦不会入选。'),inviteNote,guidance)
+    field('只分享已收录的梦',approved,'switch'),make('p','hint','默认也可聊待审的梦。已略过或取材自 ReMe 摘要的梦不会入选。'),
+    field('聊梦方式',sharing),natural,inviteNote,guidance)
   const note=make('p','hint')
   const save=make('button','primary wide','保存计划')
   const status=make('p','warning')
@@ -342,19 +396,22 @@ function planForm(view) {
     exampleRow.hidden=persona.value!=='chara-v2'
     more.hidden=mode.value==='off'
     morning.hidden=morning.disabled=!invite.checked
-    inviteNote.textContent=enable.checked?'私聊只发邀请，梦境细节留在日记。唤醒可能消耗模型额度。':'请先启用每晚做梦。夜间计划暂停时，邀约也会暂停。'
+    natural.hidden=natural.disabled=sharing.value!=='natural'
+    inviteNote.textContent=!enable.checked?'请先启用每晚做梦。夜间计划暂停时，邀约也会暂停。':
+      natural.hidden?'私聊只发邀请，梦境细节留在日记。唤醒可能消耗模型额度。':'也可以在日记里单独聊。唤醒和回复可能消耗模型额度。'
     privacy.textContent=mode.value==='summary'?'将发送选定会话的日记短摘要。关闭后只能从宿主配置重新开启。':
       (view.scoped?'限已指定的会话。':'范围包含此工作区内所有标准 DSH 会话，多角色共用时请先限定会话。')+
       ' 仅读取日记卡，发送改编后的情境。'
     save.textContent=enable.checked?'保存并启用':'保存计划'
     note.textContent=enable.checked?'生成会把人物材料和情境发给所选模型，可能产生费用。当前若在一小时启动窗口内，保存后可能很快开始。':'关停后保留已有日记，正在生成的批次会按原计划完成。'
   }
-  for(const control of [enable,mode,persona,invite]) control.onchange=update
+  for(const control of [enable,mode,persona,invite,sharing]) control.onchange=update
   update()
   const inputs=make('fieldset','',
     field('启用每晚做梦',enable,'switch lead'),
     make('div','pair',field('开始时间',at),field('每晚最多',limit)),field('时区',zone),zones,
-    make('h3','','生成模型'),field('DSH 提供方',provider),field('模型 ID',model),choices,
+    make('h3','','做梦模型'),make('p','hint','夜间生成和日记内聊天使用下方模型。自然聊梦沿用私聊会话的模型。'),
+    field('DSH 提供方',provider),field('模型 ID',model),choices,
     make('h3','','角色与灵感'),field('人物材料',persona),exampleRow,field('梦境来源',mode),more,
     make('h3','','清晨邀约'),field('偶尔主动聊梦',invite,'switch'),morning)
   form.append(inputs,note,status,save)
@@ -369,7 +426,9 @@ function planForm(view) {
     const values={enabled:enable.checked,at:at.value,timeZone:zone.value.trim(),nightly:Number(limit.value),
       provider:provider.value,model:model.value.trim(),personaSource:persona.value,charaExamples:example.checked,
       remeMode:mode.value,remeLocal:service.value==='local',remeDay:day.value,remeFallback:fallback.value,
-      morningEnabled:invite.checked,...invite.checked?{morningAt:wake.value,morningChance:Number(chance.value),morningApprovedOnly:approved.checked}:{}}
+      morningEnabled:invite.checked,...invite.checked?{morningAt:wake.value,morningChance:Number(chance.value),morningApprovedOnly:approved.checked,
+        morningMode:sharing.value,morningSessionId:sharing.value==='natural'?session.value.trim():''}:{}}
+    if (sharing.value==='journal' && p.morningMode==='natural') Object.assign(values,{morningMode:'journal',morningSessionId:''})
     const patch=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==p[k]))
     if (!Object.keys(patch).length) {sheet.close();return}
     if (values.enabled && (!values.model || !values.provider)) {status.textContent=errors.BAD_MODEL;return}
@@ -378,7 +437,14 @@ function planForm(view) {
       wake.focus()
       return
     }
-    const action=values.morningEnabled?'绑定文件表后，瑠璃子可能在清晨主动私聊。':''
+    if (values.morningMode==='natural' && (values.enabled || values.morningSessionId) && !validSession(values.morningSessionId)) {
+      feedback.textContent=errors.BAD_SESSION
+      session.focus()
+      return
+    }
+    const action=values.morningMode==='natural'?
+      '\n确认 '+values.morningSessionId+' 是你和瑠璃子的私聊吗？同意听梦后，梦境片段将留在 DSH 会话内并发给私聊模型。私聊内容可能被 ReMe 采集并误记为现实。\n':
+      values.morningEnabled?'绑定文件表后，瑠璃子可能在清晨主动私聊。':''
     if (values.enabled && !window.confirm('确认使用 '+values.provider+' / '+values.model+' 每晚生成最多 '+values.nightly+' 段对话？'+action+'可能产生费用。')) return
     save.disabled=true
     inputs.disabled=true
@@ -420,7 +486,7 @@ function openChat() {
     make('p','','让瑠璃子讲讲昨晚的梦？'),
     make('p','hint','开场和每次回复都会将人物材料、梦境和本段对话发给 '+plan.provider+' / '+plan.model+'，可能产生费用。'),
     make('p','hint','可以追问 5 次。聊天只在内存中保留 20 分钟，关闭后无法续聊。不会写入 ReMe、普通会话或训练集。'),
-    make('p','hint','请把梦里的事留在这里。回到普通私聊时，只说希望她记住的现实。'),
+    make('p','hint',plan.morningMode==='natural'?'这里是独立聊梦。若直接在私聊回复邀约，聊天内容可能进入 ReMe。':'请把梦里的事留在这里。回到普通私聊时，只说希望她记住的现实。'),
     button('primary wide',()=>beginChat(version),icon('dawn'),'听她讲梦'))
   modal('聊聊昨晚',consent)
 }

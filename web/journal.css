@@ -77,6 +77,8 @@ details[open] summary svg{transform:rotate(180deg)}
 .pending{background:var(--lilac);color:var(--violet)}
 .approved{background:var(--mint);color:var(--green)}
 .brief{font-size:13px;color:var(--soft);background:var(--mist);padding:12px;border-radius:12px;margin-top:12px;overflow-wrap:anywhere}
+.teacher{margin:10px 2px 0;font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+.teacher strong{color:var(--ink);margin-right:9px}
 .chat{border-block:1px solid var(--edge);margin:14px 0;padding:18px 0;display:flex;gap:13px;flex-direction:column}
 .line{display:flex;align-items:flex-start;gap:9px}
 .user{justify-content:flex-end}
@@ -123,6 +125,12 @@ input[type=checkbox]{accent-color:#6859b9}
 .switch input:checked:before{left:22px}
 .form h3{font-size:15px;padding:16px 0 12px;border-top:1px solid var(--edge)}
 .form .hint,.warning{font-size:13px;margin:0 0 14px}
+.natural{padding:14px 14px 0;border:1px solid var(--edge);border-radius:16px;margin-bottom:13px}
+.natural .field{margin-bottom:8px}
+.natural .caution{margin-bottom:13px;color:var(--warn);font-size:13px}
+.natural .wide{margin-bottom:12px}
+.natural [role=status]{color:var(--violet)}
+.natural [role=status]:empty{display:none}
 .binding{margin-bottom:14px;border-radius:15px;background:var(--mist);padding:3px 13px}
 .binding summary{font-size:14px;font-weight:600;color:var(--violet);justify-content:space-between}
 .setup{padding-top:5px}

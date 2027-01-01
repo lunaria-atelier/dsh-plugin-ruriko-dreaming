@@ -1,7 +1,7 @@
 {
   "name": "dsh-plugin-ruriko-dreaming",
-  "version": "0.5.0",
-  "description": "Ruriko Dreaming · 夜间生成合成对话，在手机日记聊梦、审核语料，可选联动 dsh-proactive。",
+  "version": "0.6.0",
+  "description": "Ruriko Dreaming · 夜间生成合成对话，支持手机日记、语料审核和 dsh-proactive 私聊讲梦。",
   "private": true,
   "type": "module",
   "main": "./index.js",
@@ -41,9 +41,11 @@
     "dsh": ">=0.2.1-rc.2 <0.5.0-0"
   },
   "peerDependencies": {
+    "@deepseek-ai/dsh-llm": ">=0.2.1-rc.2 <0.5.0-0",
     "@deepseek-ai/schemastery": ">=3.18.5 <4"
   },
   "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-llm": { "optional": true },
     "@deepseek-ai/schemastery": {
       "optional": true
     }

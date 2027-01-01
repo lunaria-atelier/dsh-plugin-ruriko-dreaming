@@ -160,3 +160,13 @@ test('journal refuses symlinks in archive and review paths', {skip:process.platf
   await symlink(root,join(root,'alias'))
   await assert.rejects(listNights(join(root,'alias')),error('ARCHIVE_ERROR'))
 })
+
+test('show the recorded provider and model only, no raw adapter configuration',async t=>{
+  const {root,rows}=await fixture(t)
+  await write(rows,{...sample,teacher:{model:'mock/model-a',provider:'route-a',key:'DO_NOT_RETURN'}})
+  const result=(await readNight(root,night)).samples[0]
+  assert.deepEqual(result.teacher,{model:'mock/model-a',provider:'route-a'})
+  assert.doesNotMatch(JSON.stringify(result),/DO_NOT_RETURN/)
+  await write(rows,{...sample,teacher:{model:'mock/model-b',provider:'sk-omit'}})
+  assert.equal((await readNight(root,night)).samples[0].teacher,undefined)
+})
