@@ -176,3 +176,87 @@ test('owner suggestions are limited to live root IDs and composed preset IDs',()
   assert.deepEqual(activeBindings(f.ctx),[])
   assert.deepEqual(activeBindings({}),[])
 })
+
+function discord(f,chatType='dm') {
+  const get = f.agent.ctx.get
+  const route = {channel:'discord',botId:'test-bot',chatType,conversationKey:'direct:PRIVATE_CHANNEL'}
+  f.agent.ctx.get=key=>key==='dshIm'?{
+    describeConversationSync:id=>id===f.session.id ? route : null,
+  }:get(key)
+  return route
+}
+
+test('same active preset admits a new DM but never reuses a call or tool across sessions', async()=>{
+  const f=setup()
+  f.cfg.recallSessionId=''
+  discord(f)
+  f.admit()
+  const previous=f.io.tool
+  assert.match(await previous.execute({},f.exec),/fictional_dream/)
+  f.emit('turn/end')
+  f.session.id='session-after-new'
+  const metadata='<dsh_im_source>{"senderId":"PRIVATE_SENDER"}</dsh_im_source>\n'
+  f.claim(user(metadata+'昨晚梦到了啥？'),2)
+  f.emit('user/message',{role:'user',source:{kind:'plugin:dsh-im'},content:metadata})
+  f.emit('user/message',user('昨晚梦到了啥？'))
+  assert.notEqual(previous,f.io.tool)
+  await denied(previous.execute({},f.exec))
+  const result=await f.io.tool.execute({},f.exec)
+  assert.match(result,/fictional_dream/)
+  assert.doesNotMatch(result,/PRIVATE|test-bot|session-after-new/)
+  f.emit('turn/end')
+  f.io.preset='dev'
+  f.admit(user(),3)
+  assert.equal(f.io.tool,undefined)
+})
+
+test('preset-only still verifies DM, root, user and effective preset, including unmarked group inputs',async()=>{
+  for (const change of [
+    f=>discord(f,'group'),f=>discord(f,'thread'),f=>discord(f,null),
+    f=>f.io.preset=undefined, f=>f.session.header.origin='subagent',
+    f=>f.cfg.recallPreset='', f=>f.cfg.recallSessionId=null, f=>f.cfg.recallSessionId=' ',
+    f=>f.session.header.conversationType='group',f=>f.session.id='',
+  ]) {
+    const f=setup()
+    f.cfg.recallSessionId=''
+    change(f)
+    f.admit(user(envelope('direct')+'早'))
+    assert.equal(f.io.tool,undefined)
+    assert.equal(f.io.reads,0)
+  }
+  const f=setup()
+  f.cfg.recallSessionId=''
+  const route=discord(f,'group')
+  assert.deepEqual(activeBindings(f.ctx),[])
+  f.admit()
+  assert.equal(f.io.tool,undefined)
+  f.emit('turn/end')
+  route.chatType='dm'
+  f.admit(user(envelope('group')+'你好'),2)
+  assert.equal(f.io.tool,undefined)
+  f.emit('turn/end')
+  f.admit(user('<dsh_im_reply_to>刚才说什么？</dsh_im_reply_to>\n讲讲呗'),3)
+  assert.match(await f.io.tool.execute({},f.exec),/fictional_dream/)
+  f.emit('turn/end')
+  f.admit({...user(),source:{kind:'plugin:dsh-proactive',form:'notice'}},4)
+  assert.equal(f.io.tool,undefined)
+})
+
+test('preset-only tickets expire across IM remaps, a changed session or a new pin, even mid-read',async()=>{
+  for (const change of [
+    (f,r)=>r.chatType='group',(f,r)=>r.conversationKey='direct:someone-else',
+    f=>f.session.id='session-new',f=>f.cfg.recallSessionId=f.session.id,
+    f=>f.agent.ctx.get=key=>key==='agentPresets' ? {composedPreset:()=>f.io.preset} : undefined,
+  ]) {
+    const f=setup()
+    f.cfg.recallSessionId=''
+    const route=discord(f)
+    f.admit()
+    f.io.pause=Promise.withResolvers()
+    const pending=f.io.tool.execute({},f.exec)
+    assert.equal(f.io.reads,1)
+    change(f,route)
+    f.io.pause.resolve()
+    await denied(pending)
+  }
+})

@@ -153,8 +153,11 @@ async function fixture(t, profile, format, memory) {
         }) + '\n\n')
       }
       chunk({ role: 'assistant' })
+      // On a new session DSH appends a user-shaped host reminder after the
+      // first prompt. Read the current input batch, not the very last block.
+      const start = body.messages.findLastIndex(m=>m.role==='tool' || m.role==='assistant') + 1
       if (body.tools?.some(t=>t.function?.name==='ruriko_recall_dream') &&
-          body.messages.at(-1)?.role==='user' && JSON.stringify(body.messages.at(-1)).includes('RECALL_FIXTURE')) {
+          body.messages.slice(start).some(m=>m.role==='user' && JSON.stringify(m).includes('RECALL_FIXTURE'))) {
         chunk({tool_calls:[{index:0,id:'recall_fixture',type:'function',function:{name:'ruriko_recall_dream',arguments:'{}'}}]})
         chunk({},'tool_calls')
         return res.end('data: [DONE]\n\n')
@@ -420,4 +423,18 @@ test('DSH scopes the recall tool to the selected preset and conversation and dis
   assert.match(output,/fictional_dream/)
   assert.match(output,/屋檐的尾奏/)
   assert.doesNotMatch(output,/仅供测试的瑠璃子人格|PRIVATE_MAIN_SENTINEL|personaHash|MOCK_PRIVATE_REASONING/)
+  // Like Discord /new, open a fresh root with the same preset. The old
+  // exact pin above blocked this. With just a preset it works on a new ID.
+  config.recallSessionId=''
+  const fresh=await invoke('RECALL_FIXTURE')
+  const newId=JSON.parse(fresh.stdout.split('\n')[0]).sessionId
+  assert.ok(newId && newId!==sid)
+  assert.ok(offers())
+  const chatCalls=other.filter(req=>req.tools?.length)
+  assert.equal(chatCalls.length,2)
+  assert.doesNotMatch(JSON.stringify(chatCalls[0]),/屋檐的尾奏|fictional_dream/)
+  assert.ok(chatCalls[1].messages.some(m=>m.role==='tool' && JSON.stringify(m).includes('fictional_dream')))
+  config.recallPreset='another'
+  await invoke('早',newId)
+  assert.equal(offers(),false)
 })

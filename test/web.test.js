@@ -123,6 +123,11 @@ test('DSH Web protects the journal and persists owner reviews with generation of
     assert.ok(config.includes('ruriko-dreaming') && config.includes('03:13'), 'schedule was not persisted to the DSH profile')
     assert.equal((await post('save', change)).status, 409)
     assert.equal((await success(await post('plan'))).plan.nightly, 2)
+    const presetOnly = await success(await post('save',{version:saved.version,plan:{recallSessionId:''}}))
+    assert.equal(presetOnly.plan.recallSessionId,'')
+    assert.equal(presetOnly.plan.recallPreset,'my-chat')
+    assert.equal((await success(await post('plan'))).plan.recallEnabled,true)
+    assert.equal((await post('save',{version:presetOnly.version,plan:{recallPreset:''}})).status,400)
 
     await createDream(root)
     const path = join(root, 'pending', night + '.jsonl')

@@ -69,10 +69,11 @@ test('legacy settings grant no access; the diary is independently opt-in',async(
   assert.equal(saved.plan.recallEnabled,false)
 })
 
-test('recall pins a private DSH id AND preset separately from ReMe filters',async()=>{
+test('a session pin is optional, limited to a valid ID and independent of ReMe filters',async()=>{
   const f=fixture(),{version}=f.plan()
   const valid={enabled:true,recallEnabled:true,recallSessionId:'fixture-private',recallPreset:'qq-chat'}
-  for (const id of ['',123,'..','room/other','sid\nmore','sk-dummy','dsh-'+'b'.repeat(24),'*']) {
+  await assert.rejects(f.save({version,plan:{...valid,recallPreset:''}}),{code:'BAD_PRESET'})
+  for (const id of [null,' ',123,'..','room/other','sid\nmore','sk-dummy','dsh-'+'b'.repeat(24),'*']) {
     await assert.rejects(f.save({version,plan:{...valid,recallSessionId:id}}),{code:'BAD_SESSION'})
     await assert.rejects(f.save({version,plan:{...valid,recallPreset:id}}),{code:'BAD_PRESET'})
   }
@@ -80,5 +81,21 @@ test('recall pins a private DSH id AND preset separately from ReMe filters',asyn
   assert.equal(saved.plan.recallSessionId,'fixture-private')
   assert.equal(saved.plan.recallPreset,'qq-chat')
   assert.equal((await f.save({version:saved.version,plan:{recallPreset:"日常私聊"}})).plan.recallPreset,"日常私聊")
+  assert.deepEqual(f.cfg.remeSessionIds,['PRIVATE_SESSION'])
+})
+
+test('preset only accepts an omitted or cleared session and preserves existing pins on partial edits',async()=>{
+  const f=fixture()
+  const save=plan=>f.save({plan,version:f.plan().version})
+  await assert.rejects(save({recallEnabled:true}),{code:'BAD_PRESET'})
+  const fresh=await save({enabled:true,recallEnabled:true,recallPreset:'discord-dm'})
+  assert.equal(fresh.plan.recallSessionId,'')
+  await save({recallSessionId:'session-old'})
+  assert.equal((await save({nightly:2})).plan.recallSessionId,'session-old')
+  assert.equal((await save({recallEnabled:false})).plan.recallSessionId,'session-old')
+  assert.equal((await save({recallEnabled:true})).plan.recallSessionId,'session-old')
+  const after=await save({recallSessionId:''})
+  assert.equal(after.plan.recallSessionId,'')
+  assert.equal(after.plan.recallPreset,'discord-dm')
   assert.deepEqual(f.cfg.remeSessionIds,['PRIVATE_SESSION'])
 })

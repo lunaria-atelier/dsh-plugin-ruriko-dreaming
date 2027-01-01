@@ -45,7 +45,7 @@ const topics={music:'旋律与和弦',debug:'排错小记',model:'模型实验',
 const errors={NOT_OWNER:'请先用当前浏览器登录 DSH 主账号，再重新打开日记。',NOT_FOUND:'这条记录已不在原处，请刷新。',
   BAD_REQUEST:'请检查输入后重试。',CONFLICT:'另一处已经修改过这份记录，请刷新后再试。',READ_ONLY:'当前 DSH 配置只读。',
   BAD_TIME:'请检查时间与时区。',BAD_PRESET:'请填写瑠璃子日常聊天使用的预设 ID。',
-  BAD_SESSION:'请填写你和瑠璃子的 DSH 私聊会话 ID，不能使用 ReMe 摘要 ID。',
+  BAD_SESSION:'请填写有效的 DSH 私聊会话 ID，或留空以仅绑定预设。不能使用 ReMe 摘要 ID。',
   NO_CARD:'角色卡不可用，请检查 chara-v2 是否已加载、角色名与作用域是否匹配。',
   NO_PERSONA:'尚未配置手工摘录，请使用 chara-v2 角色卡。',NO_REME:'未找到可用的 ReMe 连接，请检查同一配置下的插件或关闭日记取材。',
   BAD_CONFIG:'人物材料或模型设置不可用。',BAD_MODEL:'请选择已配置的提供方并填写模型 ID。',
@@ -99,7 +99,8 @@ function summary() {
   if (!banner.hidden) {
     const canChat=info.available && plan.journalChatEnabled
     const status={off:'聊梦已暂停',waiting:plan.recallApprovedOnly?'暂无已收录的可用片段':'暂无可用片段',error:'无法读取梦境状态'}
-    const location=plan.recallEnabled?(canChat?'私聊和日记都可聊梦':'瑠璃子可在指定私聊里回忆'):'只在日记里聊'
+    const scope=plan.recallSessionId?'指定私聊':'同预设的私聊'
+    const location=plan.recallEnabled?scope+(canChat?'和日记都可聊梦':'可聊梦'):'只在日记里聊'
     banner.append(icon('dawn'),make('div','subject',make('strong','','昨晚的梦'),
       make('small','',info.available?location:status[info.state]||'请检查聊梦设置')),
       canChat?button('primary',openChat,'聊聊昨晚'):button('light',openPlan,icon('slider'),'设置'))
@@ -331,15 +332,31 @@ function planForm(view) {
     id.setAttribute('autocorrect','off')
   }
   preset.placeholder='输入日常聊天使用的预设 ID'
-  session.placeholder='输入 DSH 会话 ID'
+  session.placeholder='留空即可跟随预设'
   const privateChat=make('fieldset','private-chat')
   const bindings=view.bindings||[]
   if (bindings.length) {
-    // Only fill on an explicit choice. A live session can also belong to a group.
+    // Never drop a stored pin just because its session is no longer active.
+    const presets=[...new Set(bindings.map(b=>b.preset))]
+    const pick=selectBox([['','手动填写或选择绑定范围']],'')
+    const addGroup=(label,options)=>{
+      const group=make('optgroup')
+      group.label=label
+      for(const [key,title] of options) group.append(new Option(title,key))
+      pick.append(group)
+    }
+    addGroup('仅绑定预设',presets.map((name,i)=>['preset:'+i,name+' · 仅预设']))
+    addGroup('同时绑定会话',bindings.map((b,i)=>[i,b.preset+' · '+b.sessionId]))
     const current=bindings.findIndex(b=>b.sessionId===session.value && b.preset===preset.value)
-    const pick=selectBox([['','手动填写或选择会话'],...bindings.map((b,i)=>[i,b.preset+' · '+b.sessionId])],current<0?'':current)
+    if (session.value && current>=0) pick.value=String(current)
+    if (!session.value && presets.includes(preset.value)) pick.value='preset:'+presets.indexOf(preset.value)
     pick.onchange=()=>{
       if (!pick.value) return
+      if (pick.value.startsWith('preset:')) {
+        preset.value=presets[Number(pick.value.slice(7))]
+        session.value=''
+        return
+      }
       const chosen=bindings[Number(pick.value)]
       preset.value=chosen.preset
       session.value=chosen.sessionId
@@ -347,9 +364,10 @@ function planForm(view) {
     preset.oninput=session.oninput=()=>{pick.value=''}
     privateChat.append(field('从活跃会话填入',pick))
   }
-  privateChat.append(field('聊天预设 ID',preset),field('私聊会话 ID',session),
-    make('p','hint','请核对预设和会话，只绑定你与瑠璃子的私聊。不要选择群聊或开发会话。'),
-    make('p','warning','调用时，一段梦境会发给私聊模型并留在 DSH 会话历史中。ReMe 可能采集聊天内容，把梦境误记为现实。'))
+  privateChat.append(field('聊天预设 ID',preset),field('私聊会话 ID（选填）',session),
+    make('p','hint','留空时，同预设的私聊都能聊梦。Discord 用 /new 后沿用原预设即可。填写 ID 可限定单个会话。'),
+    make('p','hint','请选择个人专用预设。插件会拦截已识别的群聊，桥接端未标明会话类型时无法区分。'),
+    make('p','warning','调用时，梦境片段会发给聊天模型并留在会话历史里。ReMe 可能采集聊天内容。'))
   const filter=make('fieldset','extra',field('只聊已收录的梦',approved,'switch'),
     make('p','hint','同时适用于私聊和日记。关闭时也可聊待审的梦。已略过或取材自 ReMe 摘要的梦不会入选。'))
   const legacy=make('p','hint')
@@ -396,22 +414,27 @@ function planForm(view) {
     const values={enabled:enable.checked,at:at.value,timeZone:zone.value.trim(),nightly:Number(limit.value),
       provider:provider.value,model:model.value.trim(),personaSource:persona.value,charaExamples:example.checked,
       remeMode:mode.value,remeLocal:service.value==='local',remeDay:day.value,remeFallback:fallback.value,
-      journalChatEnabled:diary.checked,recallEnabled:recall.checked,recallApprovedOnly:approved.checked,
-      recallPreset:recall.checked?preset.value.trim():'',recallSessionId:recall.checked?session.value.trim():''}
+      journalChatEnabled:diary.checked,recallEnabled:recall.checked,recallApprovedOnly:approved.checked}
+    // Pausing recall must not turn an exact pin into preset-wide access on resume.
+    if (recall.checked) Object.assign(values,{recallPreset:preset.value.trim(),recallSessionId:session.value.trim()})
     const patch=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==p[k]))
     if (!Object.keys(patch).length) {sheet.close();return}
     if (values.enabled && (!values.model || !values.provider)) {status.textContent=errors.BAD_MODEL;return}
-    if (values.recallEnabled && (!values.recallPreset || !values.recallSessionId)) {
-      status.textContent=values.recallPreset?errors.BAD_SESSION:errors.BAD_PRESET
-      if (!values.recallPreset) preset.focus()
-      else session.focus()
+    if (values.recallEnabled && !values.recallPreset) {
+      status.textContent=errors.BAD_PRESET
+      preset.focus()
       return
     }
     const confirmation=[]
     if (values.enabled) confirmation.push('确认使用 '+values.provider+' / '+values.model+' 每晚生成最多 '+values.nightly+' 段对话？可能产生费用。')
-    if (values.recallEnabled && (values.enabled || !p.recallEnabled || patch.recallPreset || patch.recallSessionId)) {
-      confirmation.push('请确认这是你和瑠璃子的私聊。',values.recallPreset+' · '+values.recallSessionId,
-        '启用后，瑠璃子可自行调用工具。梦境片段会发给私聊模型并留在会话历史中。ReMe 可能采集聊天内容。')
+    if (values.recallEnabled && (values.enabled || !p.recallEnabled || 'recallPreset' in patch || 'recallSessionId' in patch)) {
+      if (values.recallSessionId) {
+        confirmation.push('请确认这是你和瑠璃子的私聊。',values.recallPreset+' · '+values.recallSessionId)
+      } else {
+        if (p.recallSessionId) confirmation.push('将解除单个会话的限制。')
+        confirmation.push('同样使用「'+values.recallPreset+'」的其他会话也可能读到梦境，包括 /new 后的新会话。请确认这是你的个人专用预设。')
+      }
+      confirmation.push('瑠璃子可以自行调用工具。梦境片段会发给聊天模型并留在会话历史里。ReMe 可能采集聊天内容。')
     }
     if (confirmation.length && !window.confirm(confirmation.join('\n'))) return
     save.disabled=true
@@ -449,7 +472,7 @@ function openChat() {
     make('p','','让瑠璃子讲讲昨晚的梦？'),
     make('p','hint','开场和每次回复都会将人物材料、梦境和本段对话发给 '+plan.provider+' / '+plan.model+'，可能产生费用。'),
     make('p','hint','可以追问 5 次。聊天只在内存中保留 20 分钟，关闭后无法续聊。不会写入 ReMe、普通会话或训练集。'),
-    make('p','hint',plan.recallEnabled?'私聊回忆已另外开启。瑠璃子也可在指定私聊中想起这个梦，私聊内容可能进入 ReMe。':'请把梦里的事留在这里。回到普通私聊时，只说希望她记住的现实。'),
+    make('p','hint',plan.recallEnabled?'私聊回忆已另外开启。瑠璃子也可在私聊中想起这个梦，私聊内容可能进入 ReMe。':'请把梦里的事留在这里。回到普通私聊时，只说希望她记住的现实。'),
     button('primary wide',()=>beginChat(version),icon('dawn'),'听她讲梦'))
   modal('聊聊昨晚',consent)
 }

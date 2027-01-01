@@ -46,7 +46,7 @@ test('a legacy opt-in never grants private recall or diary chat',async t=>{
   assert.equal(await currentRecall({...cfg,recallEnabled:false,morningEnabled:true,morningMode:'natural'},io),null)
   assert.equal(await currentRecall({...cfg,enabled:false},io),null)
   assert.equal(await currentRecall({...cfg,recallPreset:''},io),null)
-  assert.equal(await currentRecall({...cfg,recallSessionId:''},io),null)
+  assert.equal((await currentRecall({...cfg,recallSessionId:''},io)).night,day)
   assert.equal((await currentRecall({...cfg,recallEnabled:false,recallPreset:'',recallSessionId:'',journalChatEnabled:true},io)).night,day)
 })
 
@@ -55,7 +55,7 @@ test('recall only reads matching synthetic samples, excludes ReMe summary, missi
   assert.equal(await currentRecall({...cfg,persona:'已经换卡了'},io),null)
   const path=join(io.root,'pending',day+'.jsonl')
   const row=JSON.parse(await readFile(path,'utf8'))
-  assert.equal(row.version,'0.7.0')
+  assert.equal(row.version,'0.7.1')
   for (const inspiration of [{source:'reme',mode:'summary',date:day},undefined,{source:'unknown'}]) {
     await writeFile(path,JSON.stringify({...row,inspiration})+'\n')
     assert.equal(await currentRecall(cfg,io),null)
