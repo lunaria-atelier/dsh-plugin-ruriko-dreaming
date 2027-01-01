@@ -47,6 +47,7 @@ const errors={NOT_OWNER:'请先用当前浏览器登录 DSH 主账号，再重�
   BAD_REQUEST:'请检查输入后重试。',CONFLICT:'另一处已经修改过这份记录，请刷新后再试。',READ_ONLY:'当前 DSH 配置只读。',
   BAD_TIME:'请检查时间与时区。',BAD_PRESET:'请填写瑠璃子日常聊天使用的预设 ID。',
   BAD_SESSION:'请填写有效的 DSH 私聊会话 ID，或留空以仅绑定预设。不能使用 ReMe 摘要 ID。',
+  NO_STYLE:'分角色做梦需要一张已确认的小瑠角色卡。请点日记右上角的人物图标，先完成审核。',
   NO_CARD:'角色卡不可用，请检查 chara-v2 是否已加载、角色名与作用域是否匹配。',
   NO_PERSONA:'尚未配置手工摘录，请使用 chara-v2 角色卡。',NO_REME:'未找到可用的 ReMe 连接，请检查同一配置下的插件或关闭日记取材。',
   BAD_CONFIG:'人物材料或模型设置不可用。',BAD_MODEL:'请选择已配置的提供方并填写模型 ID。',
@@ -139,6 +140,7 @@ function statusLine({status,error}) {
 }
 function showStatus(note,d) {
   if (d.status!=='complete') note.append(make('span','',statusLine(d)+' · 请求 '+d.attempted+' 次，保留 '+d.saved+' 段'))
+  if (d.rounds) note.append(make('span','','分角色 · 每段 '+d.rounds+' 轮'+(d.status==='complete'?' · 请求 '+d.attempted+' 次':'')))
   if (d.error) note.append(make('span','',(stageNames[d.error.stage]||'夜间任务')+' · '+d.error.code))
 }
 function counts() {
@@ -166,6 +168,12 @@ function card(s,index) {
     make('span','badge '+s.review,labels[s.review]),icon('down')),make('p','brief',s.scene.brief))
   if (s.teacher?.provider && s.teacher.model)
     info.append(make('p','teacher',make('strong','','做梦模型'),s.teacher.provider+' / '+s.teacher.model))
+  if (s.director) {
+    const {simulator,outline,styleVersion,judge}=s.director
+    info.append(make('p','teacher',make('strong','','导演'),outline.provider+' / '+outline.model),
+      make('p','teacher',make('strong','','模拟小瑠 · 卡片第 '+styleVersion+' 版'),simulator.provider+' / '+simulator.model))
+    if (judge) info.append(make('p','teacher',make('strong','','评审'),judge.provider+' / '+judge.model))
+  }
   const conversation=make('div','chat')
   for (const m of s.messages) conversation.append(chatLine(m.role==='user',m.content))
   const bar=make('div','actions')
@@ -301,25 +309,50 @@ function planForm(view) {
   for (const name of ['Asia/Shanghai','Asia/Hong_Kong','Asia/Tokyo','UTC']) zones.append(new Option(name,name))
   zone.setAttribute('list',zones.id)
   zone.spellcheck=false
-  const provider=selectBox([['','选择提供方'],...allProviders.map(v=>[v,v])],p.provider)
-  const model=input('text',p.model)
-  model.placeholder='选择或输入模型 ID'
-  model.spellcheck=false
-  model.autocapitalize='none'
-  const choices=make('datalist')
-  choices.id='models'
-  model.setAttribute('list',choices.id)
-  async function loadModels() {
-    const key=provider.value
-    choices.replaceChildren()
-    if (!view.providers.includes(key)) return
-    try {
-      const {models}=await request('models',{provider:key})
-      if(key===provider.value) for(const name of models) choices.append(new Option(name,name))
-    } catch { /* A manually entered model ID is supported even without a catalog. */ }
+  function routePicker(prefix,title,base=false) {
+    const prev=base?p.provider:p[prefix+'Provider']
+    const saved=base?p.model:p[prefix+'Model']
+    const ids=[...new Set([prev,...allProviders])].filter(Boolean)
+    const provider=selectBox([['',base||prefix==='judge'?'选择提供方':'沿用做梦模型'],...ids.map(v=>[v,v])],prev)
+    const model=input('text',saved)
+    Object.assign(model,{placeholder:'选择或输入模型 ID',spellcheck:false,autocapitalize:'none'})
+    const choices=make('datalist')
+    choices.id=prefix+'models'
+    model.setAttribute('list',choices.id)
+    async function loadModels() {
+      const key=provider.value
+      choices.replaceChildren()
+      if (!view.providers.includes(key)) return
+      try {
+        const {models}=await request('models',{provider:key})
+        if(key===provider.value) for(const name of models) choices.append(new Option(name,name))
+      } catch { /* The ID may be entered manually when no catalog is available. */ }
+    }
+    const row=field(base?'模型 ID':title+'模型 ID',model)
+    row.hidden=!base && !prev
+    provider.onchange=()=>{
+      model.value=provider.value===prev?saved:''
+      row.hidden=!base && !provider.value
+      loadModels()
+    }
+    if (prev) model.addEventListener('focus',loadModels,{once:true})
+    return {provider,model,rows:[field(base?'DSH 提供方':title+'提供方',provider),row,choices]}
   }
-  provider.onchange=()=>{ model.value=provider.value===p.provider?p.model:'';loadModels() }
-  if (p.provider) model.addEventListener('focus',loadModels,{once:true})
+  const teacher=routePicker('','',true)
+  const {provider,model}=teacher
+  const director=input('checkbox',p.directorEnabled)
+  const rounds=selectBox([2,3,4].map(n=>[n,n+' 轮 · '+(1+2*n)+' 次请求']),p.directorRounds)
+  const outline=routePicker('director','导演')
+  const speaker=routePicker('simulator','模拟小瑠')
+  const judge=input('checkbox',p.judgeEnabled)
+  const judgeRoute=routePicker('judge','评审')
+  const judgeBox=make('fieldset','extra',...judgeRoute.rows,make('p','hint','评审模型只收到合成对话。每段额外请求 1 次，仍需手动收录。'))
+  const budget=make('p','warning')
+  const requestLimit=()=>Number(limit.value)*(1+2*Number(rounds.value)+Number(judge.checked))
+  const cast=make('fieldset','extra',field('每段轮数',rounds),budget,
+    make('p','hint','导演写开场，模拟小瑠和瑠璃子轮流发言。瑠璃子使用上面的做梦模型。各角色可用同一模型。'),
+    ...outline.rows,...speaker.rows,field('额外模型评审',judge,'switch'),judgeBox,
+    make('p','hint','只有模拟小瑠的请求会附上你确认的角色卡。可在日记右上角的人物图标里查看和编辑。两位角色都会看到已说出的台词。'))
   const persona=selectBox([['chara-v2','chara-v2 角色卡'],...view.manual?[['manual','已有手工摘录']]:[]],
     view.manual?p.personaSource:'chara-v2')
   const example=input('checkbox',p.charaExamples)
@@ -389,6 +422,13 @@ function planForm(view) {
   const status=make('p','warning')
   status.setAttribute('role','alert')
   function update() {
+    cast.hidden=cast.disabled=!director.checked
+    judgeBox.hidden=judgeBox.disabled=!judge.checked
+    for (const option of rounds.options) {
+      const n=Number(option.value)
+      option.textContent=n+' 轮 · 每段 '+(1+2*n+Number(judge.checked))+' 次请求'
+    }
+    budget.textContent='每晚最多 '+requestLimit()+' 次模型请求，可能产生费用。建议先设为每晚 1 段。'
     exampleRow.hidden=persona.value!=='chara-v2'
     more.hidden=mode.value==='off'
     privateChat.hidden=privateChat.disabled=!recall.checked
@@ -399,13 +439,14 @@ function planForm(view) {
     save.textContent=enable.checked?'保存并启用':'保存计划'
     note.textContent=enable.checked?'生成会把人物材料和情境发给所选模型，可能产生费用。当前若在一小时启动窗口内，保存后可能很快开始。':'暂停后会保留日记，私聊回忆和日记聊梦也会暂停。正在生成的批次会按原计划完成。'
   }
-  for(const control of [enable,mode,persona,recall,diary]) control.onchange=update
+  for(const control of [enable,mode,persona,recall,diary,director,limit,rounds,judge]) control.onchange=update
   update()
   const inputs=make('fieldset','',
     field('启用每晚做梦',enable,'switch lead'),
     make('div','pair',field('开始时间',at),field('每晚最多',limit)),field('时区',zone),zones,
     make('h3','','做梦模型'),make('p','hint','夜间生成和日记内聊天使用下方模型。私聊沿用当前会话的模型。'),
-    field('DSH 提供方',provider),field('模型 ID',model),choices,
+    ...teacher.rows,
+    make('h3','','Dream Director'),field('分角色做梦',director,'switch'),cast,
     make('h3','','角色与灵感'),field('人物材料',persona),exampleRow,field('梦境来源',mode),more,
     make('h3','','昨晚的梦'),legacy,
     field('允许在私聊中回忆',recall,'switch'),
@@ -422,9 +463,21 @@ function planForm(view) {
     ev.preventDefault()
     if (save.disabled) return
     const values={enabled:enable.checked,at:at.value,timeZone:zone.value.trim(),nightly:Number(limit.value),
+      directorEnabled:director.checked,directorRounds:Number(rounds.value),
       provider:provider.value,model:model.value.trim(),personaSource:persona.value,charaExamples:example.checked,
       remeMode:mode.value,remeLocal:service.value==='local',remeDay:day.value,remeFallback:fallback.value,
       journalChatEnabled:diary.checked,recallEnabled:recall.checked,recallApprovedOnly:approved.checked}
+    if (director.checked) {
+      values.judgeEnabled=judge.checked
+      if (judge.checked && !judgeRoute.provider.value) {status.textContent=errors.BAD_MODEL;return}
+      const roles=[['director',outline],['simulator',speaker]]
+      if (judge.checked) roles.push(['judge',judgeRoute])
+      for (const [prefix,r] of roles) {
+        values[prefix+'Provider']=r.provider.value
+        values[prefix+'Model']=r.provider.value?r.model.value.trim():''
+        if (r.provider.value && !r.model.value.trim()) {status.textContent=errors.BAD_MODEL;return}
+      }
+    }
     // Pausing recall must not turn an exact pin into preset-wide access on resume.
     if (recall.checked) Object.assign(values,{recallPreset:preset.value.trim(),recallSessionId:session.value.trim()})
     const patch=Object.fromEntries(Object.entries(values).filter(([k,v])=>v!==p[k]))
@@ -437,6 +490,13 @@ function planForm(view) {
     }
     const confirmation=[]
     if (values.enabled) confirmation.push('确认使用 '+values.provider+' / '+values.model+' 每晚生成最多 '+values.nightly+' 段对话？可能产生费用。')
+    if (values.enabled && values.directorEnabled) {
+      const route=r=>(r.provider.value||values.provider)+' / '+(r.provider.value?r.model.value.trim():values.model)
+      confirmation.push('每晚最多 '+requestLimit()+' 次模型请求。',
+        '导演使用 '+route(outline)+(values.remeMode==='summary'?'，会收到 ReMe 摘要。':'。'),
+        '模拟小瑠使用 '+route(speaker)+'，会收到已确认的角色卡。两位角色会看到此前的台词。')
+      if (judge.checked) confirmation.push('评审使用 '+route(judgeRoute)+'，会收到完整合成对话。')
+    }
     if (values.recallEnabled && (values.enabled || !p.recallEnabled || 'recallPreset' in patch || 'recallSessionId' in patch)) {
       if (values.recallSessionId) {
         confirmation.push('请确认这是你和瑠璃子的私聊。',values.recallPreset+' · '+values.recallSessionId)
